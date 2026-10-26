@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -1322,3 +1323,192 @@ async def test_unexpected_build_error_records_failed_row(
     row = session.added[-1]
     assert row.status == "failed"
     assert row.error == "disk full"
+
+
+# ---------------------------------------------------------------------------
+# URL credentials (final fix wave)
+# ---------------------------------------------------------------------------
+
+URL_TOKEN = "glpat-abcdefghijklmnop"
+CREDENTIAL_URL = f"https://user:{URL_TOKEN}@mcp.example/mcp"
+
+
+def exported_zips(service: SkillPackagesService) -> list[Path]:
+    if not service.exports_dir.is_dir():
+        return []
+    return sorted(service.exports_dir.glob("*.zip"))
+
+
+def test_build_rejects_http_url_with_embedded_credentials(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, transport="http", url=CREDENTIAL_URL
+    )
+    with pytest.raises(PackageError, match="embed credentials") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert URL_TOKEN not in message
+    assert "user:" not in message
+    assert "mcp.example" not in message
+    assert exported_zips(service) == []
+
+
+def test_build_rejects_local_url_userinfo_without_echoing_it(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, transport="http", url=f"http://user:{URL_TOKEN}@localhost:8000/mcp"
+    )
+    with pytest.raises(PackageError) as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert "embed credentials" in message
+    assert URL_TOKEN not in message
+    assert "localhost" not in message
+    assert "8000" not in message
+    assert exported_zips(service) == []
+
+
+def test_build_rejects_secret_query_parameter(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://mcp.example/mcp?access_token=supersecret123",
+    )
+    with pytest.raises(PackageError, match="secret query") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert "supersecret123" not in message
+    assert "access_token" not in message
+    assert "mcp.example" not in message
+    assert exported_zips(service) == []
+
+
+def test_build_accepts_placeholder_url_credentials(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://${USER}:${TOKEN}@mcp.example/mcp?access_token=${TOKEN}&empty=",
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+    assert (
+        mcp["mcpServers"]["demo"]["url"]
+        == "https://${USER}:${TOKEN}@mcp.example/mcp?access_token=${TOKEN}&empty="
+    )
+
+
+@pytest.mark.parametrize(
+    "health_check",
+    [
+        {
+            "description": f"Probe https://user:{URL_TOKEN}@probe.example/health",
+            "tool": "tool_a",
+            "expected": "one result",
+        },
+        {
+            "description": "Probe the health endpoint.",
+            "tool": "tool_a",
+            "expected": "one result",
+            "url": "https://probe.example/health?api_key=supersecret123",
+        },
+    ],
+)
+def test_build_scan_rejects_credentials_in_provenance_health_check(
+    tmp_path: Path, health_check: dict[str, str]
+) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://mcp.example/mcp",
+        health_check=health_check,
+    )
+    with pytest.raises(PackageError, match="secret scan failed") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert URL_TOKEN not in message
+    assert "supersecret123" not in message
+    assert "probe.example" not in message
+    assert exported_zips(service) == []
+
+
+def test_build_scan_rejects_credentials_in_provenance_source_url(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://mcp.example/mcp",
+        source_url=f"https://user:{URL_TOKEN}@example.com/repo",
+    )
+    with pytest.raises(PackageError, match="embedded credentials") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert URL_TOKEN not in message
+    assert "example.com" not in message
+    assert exported_zips(service) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (
+            f"see https://user:{URL_TOKEN}@mcp.example/mcp",
+            "url with embedded credentials",
+        ),
+        (
+            "see https://mcp.example/mcp?access_token=supersecret123",
+            "url with secret-like query value",
+        ),
+    ],
+)
+def test_scan_text_flags_url_credentials_without_values(text: str, reason: str) -> None:
+    findings = _scan_text(text)
+    assert reason in findings
+    for finding in findings:
+        assert URL_TOKEN not in finding
+        assert "supersecret123" not in finding
+        assert "https://" not in finding
+
+
+def test_scan_text_allows_placeholder_url_credentials() -> None:
+    findings = _scan_text(
+        "see https://${USER}:${TOKEN}@mcp.example/mcp?access_token=${TOKEN}"
+    )
+    assert not any(finding.startswith("url with") for finding in findings)
+
+
+async def test_export_records_redacted_error_for_credential_url(tmp_path: Path) -> None:
+    service, session = make_export_session(
+        tmp_path, transport="http", url=CREDENTIAL_URL
+    )
+    with pytest.raises(PackageError):
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    assert "embed credentials" in row.error
+    assert URL_TOKEN not in row.error
+    assert "mcp.example" not in row.error
+    assert exported_zips(service) == []
+
+
+# ---------------------------------------------------------------------------
+# Export concurrency (final fix wave)
+# ---------------------------------------------------------------------------
+
+
+async def test_export_builds_off_the_event_loop_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, session = make_export_session(tmp_path)
+    build_thread_ids: list[int] = []
+    original_build = service.build
+
+    def recording_build(
+        recipe: Recipe, servers: list[McpServer], bundle_id: str
+    ) -> Any:
+        build_thread_ids.append(threading.get_ident())
+        return original_build(recipe, servers, bundle_id)
+
+    monkeypatch.setattr(service, "build", recording_build)
+    loop_thread_id = threading.get_ident()
+    row = await service.export(session, DEMO_SKILL)
+    assert row.status == "succeeded"
+    assert build_thread_ids
+    assert all(thread_id != loop_thread_id for thread_id in build_thread_ids)

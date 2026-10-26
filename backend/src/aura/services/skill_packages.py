@@ -10,6 +10,7 @@ deterministic package assembly, and export orchestration and recording.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import ipaddress
@@ -23,7 +24,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -527,11 +528,22 @@ def _validate_http_url(server: McpServer, url: str) -> None:
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
-    except ValueError as exc:
-        raise PackageError(f"MCP server '{server.name}' url is invalid: {exc}") from exc
+        username = parts.username
+        password = parts.password
+        query = parts.query
+    except ValueError:
+        # The parse error can quote the raw value, which may embed a credential.
+        raise PackageError(f"MCP server '{server.name}' url is invalid") from None
     if parts.scheme not in {"http", "https"} or not host:
         raise PackageError(
             f"MCP server '{server.name}' url must be an absolute http(s) URL"
+        )
+    # Error messages name the server only: the url itself may carry a secret.
+    if _has_literal_userinfo(username, password):
+        raise PackageError(f"MCP server '{server.name}' url must not embed credentials")
+    if _has_secret_query_value(query):
+        raise PackageError(
+            f"MCP server '{server.name}' url must not carry secret query parameters"
         )
     lowered = host.lower()
     local = (
@@ -552,7 +564,7 @@ def _validate_http_url(server: McpServer, url: str) -> None:
         ):
             local = True
     if local:
-        raise PackageError(f"MCP server '{server.name}' must not use a local url: {url}")
+        raise PackageError(f"MCP server '{server.name}' must not use a local url")
 
 
 def _server_entry(server: McpServer, transport: str) -> dict[str, Any]:
@@ -655,6 +667,23 @@ def _is_placeholder(value: str) -> bool:
     return bool(TOKEN_PLACEHOLDER.search(value) or BRACE_PLACEHOLDER.search(value))
 
 
+def _has_literal_userinfo(username: str | None, password: str | None) -> bool:
+    """Return True when URL userinfo holds a value that is not a placeholder."""
+    return any(value and not _is_placeholder(value) for value in (username, password))
+
+
+def _has_secret_query_value(query: str) -> bool:
+    """Return True when a query string holds a non-placeholder secret-like value."""
+    for key, value in parse_qsl(query, keep_blank_values=True):
+        if (
+            value
+            and not _is_placeholder(value)
+            and any(marker in key.upper() for marker in SECRET_MARKERS)
+        ):
+            return True
+    return False
+
+
 def _assignment_value_is_secret(raw_value: str) -> bool:
     """Recognize one scalar token that looks like an assigned secret value."""
     value = raw_value.strip()
@@ -685,8 +714,31 @@ def _high_entropy_tokens(text: str, minimum: int):
         yield token
 
 
-def _scan_text(text: str) -> list[str]:
+def _url_credential_findings(text: str) -> list[str]:
+    """Flag URLs whose own userinfo or query string carries a credential.
+
+    The high-entropy pass masks URLs, so this pre-mask check covers packaged
+    ``url``, provenance ``source_url``, and ``health_check`` values. Findings
+    name the shape only; they never repeat the URL or the secret.
+    """
     findings: list[str] = []
+    for match in URL_PATTERN.finditer(text):
+        try:
+            parts = urlsplit(match.group(0))
+            username = parts.username
+            password = parts.password
+            query = parts.query
+        except ValueError:
+            continue
+        if _has_literal_userinfo(username, password):
+            findings.append("url with embedded credentials")
+        if _has_secret_query_value(query):
+            findings.append("url with secret-like query value")
+    return findings
+
+
+def _scan_text(text: str) -> list[str]:
+    findings: list[str] = _url_credential_findings(text)
     for pattern, description in KNOWN_TOKEN_PATTERNS:
         if pattern.search(text):
             findings.append(description)
@@ -1018,7 +1070,9 @@ class SkillPackagesService:
 
         An unknown recipe raises ``KeyError`` before any row is recorded. Any
         check or build failure records a ``failed`` row and re-raises so the
-        caller sees the original error.
+        caller sees the original error. The synchronous check and build run in
+        a worker thread, so the event loop never blocks on them; every session
+        call stays on the event loop.
         """
         recipe = self.resolve_recipe(recipe_name)
         result = await session.execute(
@@ -1029,8 +1083,9 @@ class SkillPackagesService:
         bundle_id = new_id()
         started_at = utcnow()
         try:
-            checked = _check_servers(recipe, servers)
-            build = self.build(recipe, checked, bundle_id)
+            build = await asyncio.to_thread(
+                self._check_and_build, recipe, servers, bundle_id
+            )
         except Exception as exc:
             session.add(
                 ExportBundle(
@@ -1064,6 +1119,13 @@ class SkillPackagesService:
         await session.commit()
         await session.refresh(row)
         return row
+
+    def _check_and_build(
+        self, recipe: Recipe, servers: list[McpServer], bundle_id: str
+    ) -> ExportBuild:
+        """Run the synchronous server check and package build in a worker thread."""
+        checked = _check_servers(recipe, servers)
+        return self.build(recipe, checked, bundle_id)
 
     def _copy_skill(self, recipe: Recipe, package_dir: Path) -> None:
         skill_source = _resolve_inside(recipe.skill_source, recipe.root, "skill source")

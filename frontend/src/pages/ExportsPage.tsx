@@ -10,6 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
+// The backend package checker can run for up to 120 s, so an export request must
+// outlast it; the global client timeout would abort a slow but successful export.
+const EXPORT_TIMEOUT_MS = 300_000;
+
 function targetSummary(recipe: ExportRecipe): string {
   const platform = recipe.target?.platform?.trim() ?? "";
   const marketplaces = (recipe.target?.marketplaces ?? []).filter(Boolean);
@@ -46,7 +50,13 @@ export function ExportsPage() {
 
   const exportRecipe = useMutation({
     mutationFn: async (recipe: ExportRecipe) =>
-      (await api.post<ExportBundle>("/exports", { recipe: recipe.name })).data,
+      (
+        await api.post<ExportBundle>(
+          "/exports",
+          { recipe: recipe.name },
+          { timeout: EXPORT_TIMEOUT_MS },
+        )
+      ).data,
     onSuccess: () => toast.success(t("exports.succeeded")),
     onError: (error: Error) =>
       toast.error(t("exports.failed"), { description: error.message }),
