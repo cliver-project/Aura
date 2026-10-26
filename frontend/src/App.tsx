@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { queryClient } from "@/lib/queryClient";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { ExportsPage } from "@/pages/ExportsPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { McpServersPage } from "@/pages/McpServersPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
@@ -43,6 +44,7 @@ function AppRoutes() {
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/pipelines" element={<PipelinesPage />} />
+        <Route path="/exports" element={<ExportsPage />} />
         <Route path="/mcp" element={<McpServersPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

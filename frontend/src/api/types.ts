@@ -118,8 +118,45 @@ export interface McpServer {
   url: string;
   headers: Record<string, string>;
   enabled: boolean;
+  source_type: string;
+  source_url: string;
+  version: string;
+  license: string;
+  health_check: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExportRecipeTarget {
+  platform?: string;
+  marketplaces?: string[];
+  [key: string]: unknown;
+}
+
+export interface ExportRecipe {
+  name: string;
+  version: string;
+  description: string;
+  source: string;
+  skill_name: string;
+  target: ExportRecipeTarget;
+  mcp_servers: string[];
+  knowledge: string[];
+  valid: boolean;
+  error: string | null;
+}
+
+export interface ExportBundle {
+  id: string;
+  name: string;
+  version: string;
+  status: string;
+  sha256: string;
+  download_url: string;
+  manifest: Record<string, unknown>;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
 }
 
 export interface AgentEvent {

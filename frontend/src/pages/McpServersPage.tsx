@@ -26,6 +26,11 @@ interface McpForm {
   url: string;
   headers: string;
   enabled: boolean;
+  sourceType: string;
+  sourceUrl: string;
+  version: string;
+  license: string;
+  healthCheck: string;
 }
 
 const EMPTY: McpForm = {
@@ -38,6 +43,11 @@ const EMPTY: McpForm = {
   url: "",
   headers: "",
   enabled: true,
+  sourceType: "",
+  sourceUrl: "",
+  version: "",
+  license: "",
+  healthCheck: "",
 };
 
 function parseLines(value: string): string[] {
@@ -63,12 +73,31 @@ function stringifyKeyValues(value?: Record<string, string>): string {
     .join("\n");
 }
 
+function parseJsonObject(value: string): Record<string, unknown> | null {
+  const trimmed = value.trim();
+  if (!trimmed) return {};
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function stringifyJsonObject(value?: Record<string, unknown>): string {
+  return value && Object.keys(value).length > 0 ? JSON.stringify(value, null, 2) : "";
+}
+
 export function McpServersPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<McpServer | null>(null);
   const [form, setForm] = useState<McpForm>(EMPTY);
+
+  const healthCheck = parseJsonObject(form.healthCheck);
+  const healthCheckInvalid = healthCheck === null;
 
   const servers = useQuery({
     queryKey: ["mcp-servers"],
@@ -89,6 +118,11 @@ export function McpServersPage() {
         url: form.url,
         headers: parseKeyValues(form.headers),
         enabled: form.enabled,
+        source_type: form.sourceType,
+        source_url: form.sourceUrl,
+        version: form.version,
+        license: form.license,
+        health_check: healthCheck ?? {},
       };
       if (editing) {
         return (await api.patch<McpServer>(`/mcp-servers/${editing.id}`, payload)).data;
@@ -130,6 +164,11 @@ export function McpServersPage() {
       url: server.url,
       headers: stringifyKeyValues(server.headers),
       enabled: server.enabled,
+      sourceType: server.source_type ?? "",
+      sourceUrl: server.source_url ?? "",
+      version: server.version ?? "",
+      license: server.license ?? "",
+      healthCheck: stringifyJsonObject(server.health_check),
     });
     setOpen(true);
   };
@@ -214,7 +253,10 @@ export function McpServersPage() {
             <Button variant="outline" onClick={() => setOpen(false)}>
               {t("common.cancel")}
             </Button>
-            <Button disabled={!form.name.trim() || save.isPending} onClick={() => save.mutate()}>
+            <Button
+              disabled={!form.name.trim() || healthCheckInvalid || save.isPending}
+              onClick={() => save.mutate()}
+            >
               {save.isPending ? t("common.saving") : t("common.save")}
             </Button>
           </>
@@ -250,6 +292,49 @@ export function McpServersPage() {
               value={form.description}
               onChange={(event) => setForm({ ...form, description: event.target.value })}
             />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="mcp-source-type">{t("mcp.sourceType")}</Label>
+              <Select
+                id="mcp-source-type"
+                value={form.sourceType}
+                onChange={(event) => setForm({ ...form, sourceType: event.target.value })}
+              >
+                <option value="">{t("mcp.sourceTypeNone")}</option>
+                <option value="open-source">{t("mcp.sourceTypeOpenSource")}</option>
+                <option value="custom">{t("mcp.sourceTypeCustom")}</option>
+                <option value="external">{t("mcp.sourceTypeExternal")}</option>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mcp-source-url">{t("mcp.sourceUrl")}</Label>
+              <Input
+                id="mcp-source-url"
+                value={form.sourceUrl}
+                onChange={(event) => setForm({ ...form, sourceUrl: event.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="mcp-version">{t("mcp.version")}</Label>
+              <Input
+                id="mcp-version"
+                value={form.version}
+                onChange={(event) => setForm({ ...form, version: event.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mcp-license">{t("mcp.license")}</Label>
+              <Input
+                id="mcp-license"
+                value={form.license}
+                onChange={(event) => setForm({ ...form, license: event.target.value })}
+              />
+            </div>
           </div>
 
           {form.transport === "stdio" ? (
@@ -307,6 +392,21 @@ export function McpServersPage() {
               />
               <p className="text-xs text-muted-foreground">{t("mcp.headersHint")}</p>
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mcp-health-check">{t("mcp.healthCheck")}</Label>
+            <Textarea
+              id="mcp-health-check"
+              className="font-mono text-xs"
+              value={form.healthCheck}
+              placeholder={'{"endpoint": "/health"}'}
+              onChange={(event) => setForm({ ...form, healthCheck: event.target.value })}
+            />
+            {healthCheckInvalid ? (
+              <p className="text-xs text-destructive">{t("mcp.healthCheckInvalid")}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("mcp.healthCheckHint")}</p>
+            )}
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input
