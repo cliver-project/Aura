@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "marketplace": "ATVPDKIKX0DER",
+  "product_types": [
+    {
+      "id": "SHIRT",
+      "path": ["Clothing, Shoes & Jewelry", "Men", "Clothing", "Shirts"],
+      "required_attributes": [
+        "material",
+        "color",
+        "size",
+        "department",
+        "target_gender",
+        "age_range_description",
+        "apparel_size_system",
+        "apparel_size_class",
+        "style",
+        "pattern",
+        "neck_style",
+        "sleeve_length",
+        "length"
+      ],
+      "optional_attributes": ["fit", "care_instructions", "country_of_origin"]
+    },
+    {
+      "id": "DRESS",
+      "path": ["Clothing, Shoes & Jewelry", "Women", "Clothing", "Dresses"],
+      "required_attributes": [
+        "material",
+        "color",
+        "size",
+        "department",
+        "target_gender",
+        "age_range_description",
+        "apparel_size_system",
+        "apparel_size_class",
+        "style",
+        "pattern",
+        "neck_style",
+        "length"
+      ],
+      "optional_attributes": ["fit", "care_instructions", "country_of_origin", "sleeve_length"]
+    }
+  ]
+}

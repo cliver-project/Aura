@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "rules": [
+    {
+      "id": "material-blend-composition",
+      "platform": "amazon",
+      "marketplace": "ATVPDKIKX0DER",
+      "category_scope": ["apparel"],
+      "requirement": "Blended materials must declare their fiber composition.",
+      "severity": "warning",
+      "evidence": {
+        "source": "Amazon Seller Central dress and apparel listing attributes",
+        "url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N",
+        "retrieved_at": "2026-10-26"
+      },
+      "check": {
+        "target": "material",
+        "operator": "contains",
+        "value": "blend"
+      }
+    },
+    {
+      "id": "organic-claim-evidence",
+      "platform": "amazon",
+      "marketplace": "ATVPDKIKX0DER",
+      "category_scope": ["apparel"],
+      "requirement": "An organic claim in source evidence must be reflected in the material value.",
+      "severity": "warning",
+      "evidence": {
+        "source": "Amazon Seller Central dress and apparel listing attributes",
+        "url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N",
+        "retrieved_at": "2026-10-26"
+      },
+      "check": {
+        "target": "material",
+        "operator": "evidence_contains",
+        "value": "organic"
+      }
+    }
+  ]
+}

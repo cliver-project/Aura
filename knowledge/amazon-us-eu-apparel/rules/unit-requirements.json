@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "rules": [
+    {
+      "id": "size-system-allowed",
+      "platform": "amazon",
+      "marketplace": "ATVPDKIKX0DER",
+      "category_scope": ["apparel"],
+      "requirement": "The apparel size system must be one of US, UK, or EU.",
+      "severity": "blocking",
+      "evidence": {
+        "source": "Amazon Seller Central apparel size standardization guide",
+        "url": "https://sellercentral.amazon.com/help/hub/reference/external",
+        "retrieved_at": "2026-10-26"
+      },
+      "check": {
+        "target": "apparel_size_system",
+        "operator": "in",
+        "values": ["US", "UK", "EU"]
+      }
+    }
+  ]
+}

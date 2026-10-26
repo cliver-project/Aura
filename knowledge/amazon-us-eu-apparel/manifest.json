@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "name": "amazon-us-eu-apparel",
+  "version": "2026.10.0",
+  "platform": "amazon",
+  "marketplaces": ["ATVPDKIKX0DER"],
+  "retrieved_at": "2026-10-26",
+  "sensitivity": "internal",
+  "license": "owner-curated; public Amazon seller guidance cited per source",
+  "sources": [
+    {
+      "title": "Amazon Seller Central product image requirements",
+      "url": "https://sellercentral.amazon.com/help/hub/reference/external/G16881",
+      "retrieved_at": "2026-10-26"
+    },
+    {
+      "title": "Amazon Seller Central dress and apparel listing attributes",
+      "url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N",
+      "retrieved_at": "2026-10-26"
+    },
+    {
+      "title": "Amazon Seller Central apparel size standardization guide",
+      "url": "https://sellercentral.amazon.com/help/hub/reference/external",
+      "retrieved_at": "2026-10-26"
+    }
+  ]
+}

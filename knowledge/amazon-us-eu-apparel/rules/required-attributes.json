@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "rules": [
+    {
+      "id": "size-implies-size-system",
+      "platform": "amazon",
+      "marketplace": "ATVPDKIKX0DER",
+      "category_scope": ["apparel"],
+      "requirement": "Every size must declare a size system.",
+      "severity": "blocking",
+      "evidence": {
+        "source": "Amazon Seller Central apparel size standardization guide",
+        "url": "https://sellercentral.amazon.com/help/hub/reference/external",
+        "retrieved_at": "2026-10-26"
+      },
+      "check": {
+        "target": "size",
+        "operator": "implies",
+        "other": "apparel_size_system"
+      }
+    },
+    {
+      "id": "size-implies-size-class",
+      "platform": "amazon",
+      "marketplace": "ATVPDKIKX0DER",
+      "category_scope": ["apparel"],
+      "requirement": "Every size must declare a size class.",
+      "severity": "blocking",
+      "evidence": {
+        "source": "Amazon Seller Central apparel size standardization guide",
+        "url": "https://sellercentral.amazon.com/help/hub/reference/external",
+        "retrieved_at": "2026-10-26"
+      },
+      "check": {
+        "target": "size",
+        "operator": "implies",
+        "other": "apparel_size_class"
+      }
+    }
+  ]
+}
