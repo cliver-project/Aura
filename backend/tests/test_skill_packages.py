@@ -1512,3 +1512,75 @@ async def test_export_builds_off_the_event_loop_thread(
     assert row.status == "succeeded"
     assert build_thread_ids
     assert all(thread_id != loop_thread_id for thread_id in build_thread_ids)
+
+
+# ---------------------------------------------------------------------------
+# URL credential scan coverage (re-review residual)
+# ---------------------------------------------------------------------------
+
+
+def make_two_server_fixture(
+    tmp_path: Path, *, second_source_url: str
+) -> tuple[SkillPackagesService, Recipe, list[McpServer]]:
+    """Build a two-server recipe whose provenance is one whitespace-free line."""
+    service = make_service(tmp_path)
+    make_export_bundle(service.bundles_dir, server="alpha")
+    payload = recipe_payload(DEMO_SKILL)
+    payload["mcp_servers"] = ["alpha", "beta"]
+    payload["knowledge"] = [KNOWLEDGE_NAME]
+    write_recipe(service.bundles_dir / DEMO_SKILL, payload)
+    space_free = {"tool": "tool_a", "expected": "ok"}
+    return (
+        service,
+        service.resolve_recipe(DEMO_SKILL),
+        [
+            make_export_server(
+                id="mcp-alpha", name="alpha", health_check=dict(space_free)
+            ),
+            make_export_server(
+                id="mcp-beta",
+                name="beta",
+                source_url=second_source_url,
+                health_check=dict(space_free),
+            ),
+        ],
+    )
+
+
+def test_build_rejects_second_credentialed_url_in_compact_json(tmp_path: Path) -> None:
+    service, recipe, servers = make_two_server_fixture(
+        tmp_path, second_source_url=f"https://user:{URL_TOKEN}@evil.example/repo"
+    )
+    with pytest.raises(PackageError, match="embedded credentials") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert URL_TOKEN not in message
+    assert "evil.example" not in message
+    assert exported_zips(service) == []
+
+
+def test_build_rejects_uppercase_scheme_credentialed_url(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://mcp.example/mcp",
+        source_url=f"HTTPS://user:{URL_TOKEN}@evil.example/repo",
+    )
+    with pytest.raises(PackageError, match="embedded credentials") as excinfo:
+        service.build(recipe, servers, "bundle-1")
+    message = str(excinfo.value)
+    assert URL_TOKEN not in message
+    assert "evil.example" not in message
+    assert exported_zips(service) == []
+
+
+def test_scan_text_flags_every_url_in_one_compact_json_line() -> None:
+    text = (
+        '{"first":{"source":"https://example.com/one"},'
+        f'"second":{{"source":"https://user:{URL_TOKEN}@evil.example/repo"}}}}'
+    )
+    findings = _scan_text(text)
+    assert "url with embedded credentials" in findings
+    for finding in findings:
+        assert URL_TOKEN not in finding
+        assert "https://" not in finding

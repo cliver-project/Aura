@@ -72,6 +72,9 @@ AUTHORIZATION_BEARER = re.compile(
 )
 PRIVATE_KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 URL_PATTERN = re.compile(r"https?://\S+")
+# Credential scanning needs one match per URL: compact JSON puts successive URLs
+# in a single whitespace-free run, and the scheme may be written in any case.
+SCAN_URL_PATTERN = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9_+.~=$-]{16,}")
 HEX_TOKEN = re.compile(r"[0-9a-fA-F]+")
 WINDOWS_ABSOLUTE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
@@ -722,7 +725,7 @@ def _url_credential_findings(text: str) -> list[str]:
     name the shape only; they never repeat the URL or the secret.
     """
     findings: list[str] = []
-    for match in URL_PATTERN.finditer(text):
+    for match in SCAN_URL_PATTERN.finditer(text):
         try:
             parts = urlsplit(match.group(0))
             username = parts.username
