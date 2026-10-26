@@ -44,7 +44,12 @@ def load_package_lib() -> ModuleType:
     spec = importlib.util.spec_from_file_location("package_lib", str(PACKAGE_LIB))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
     return module
 
 
@@ -300,6 +305,68 @@ def test_validator_rejects_boolean_as_number(tmp_path: Path) -> None:
     result = run_validator(schema, write_json(tmp_path / "i.json", True))
     assert result.returncode == 1
     assert json.loads(result.stdout)["valid"] is False
+
+
+def test_validator_accepts_integral_float_as_integer(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "integer"})
+    integral = run_validator(schema, write_json(tmp_path / "integral.json", 3.0))
+    assert integral.returncode == 0, integral.stdout
+    fractional = run_validator(schema, write_json(tmp_path / "fractional.json", 3.5))
+    assert fractional.returncode == 1
+    boolean = run_validator(schema, write_json(tmp_path / "boolean.json", True))
+    assert boolean.returncode == 1
+
+
+def test_validator_accepts_date_time_forms_on_the_python_310_floor(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "string", "format": "date-time"})
+    values = (
+        "2026-10-26t12:00:00Z",
+        "2026-10-26T12:00:00.1234567Z",
+        "2026-10-26T12:00:00z",
+    )
+    for index, value in enumerate(values):
+        result = run_validator(schema, write_json(tmp_path / f"valid-{index}.json", value))
+        assert result.returncode == 0, result.stdout
+    missing_time = run_validator(schema, write_json(tmp_path / "bad.json", "2026-10-26"))
+    assert missing_time.returncode == 1
+
+
+def test_validator_reports_invalid_utf8_as_json_error(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "object"})
+    bad_input = tmp_path / "bad-input.json"
+    bad_input.write_bytes(b"\xff\xfe\x00")
+    result = run_validator(schema, bad_input)
+    assert result.returncode == 2
+    payload = json.loads(result.stdout)
+    assert payload["valid"] is False
+    assert "UTF-8" in payload["error"]
+
+    bad_schema = tmp_path / "bad-schema.json"
+    bad_schema.write_bytes(b"\xff")
+    result = run_validator(bad_schema, write_json(tmp_path / "i.json", {}))
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["valid"] is False
+
+
+def test_validator_rejects_refs_outside_the_schema_directory(tmp_path: Path) -> None:
+    outside = write_json(tmp_path / "outside.schema.json", {"type": "string"})
+    package = tmp_path / "package"
+    package.mkdir()
+    cases = (
+        ("/etc/x.json", "Absolute"),
+        ("../outside.schema.json", "escapes"),
+        (str(outside), "Absolute"),
+    )
+    for index, (reference, expected) in enumerate(cases):
+        schema = write_json(package / f"s{index}.json", {
+            "type": "object",
+            "properties": {"x": {"$ref": reference}},
+        })
+        result = run_validator(schema, write_json(package / f"i{index}.json", {"x": "y"}))
+        assert result.returncode == 2, result.stdout
+        payload = json.loads(result.stdout)
+        assert payload["valid"] is False
+        assert expected in payload["error"]
 
 
 def test_validator_enforces_date_and_date_time_formats(tmp_path: Path) -> None:

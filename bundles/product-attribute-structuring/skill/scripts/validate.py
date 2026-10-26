@@ -74,7 +74,8 @@ MAX_REF_DEPTH = 32
 ENVELOPE_KEYS = frozenset({"schema_version", "skill", "step", "status", "data"})
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_TIME_PATTERN = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$"
+    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}"
+    r"(?:\.(?P<fraction>\d+))?(?P<offset>[Zz]|[+-]\d{2}:\d{2})$"
 )
 
 
@@ -92,6 +93,8 @@ def _read_json(path: Path) -> Any:
             return json.load(handle)
     except OSError as exc:
         raise SchemaError(f"Cannot read JSON file {path}: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise SchemaError(f"Invalid UTF-8 in {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise SchemaError(f"Invalid JSON in {path}: {exc}") from exc
 
@@ -189,7 +192,8 @@ def _resolve_fragment(document: Any, fragment: str) -> Any:
 class _RefResolver:
     """Resolve local pointers and relative file references with a depth cap."""
 
-    def __init__(self) -> None:
+    def __init__(self, allowed_root: Path) -> None:
+        self._allowed_root = allowed_root.resolve()
         self._documents: dict[Path, Any] = {}
 
     def resolve(
@@ -210,7 +214,16 @@ class _RefResolver:
                 raise SchemaError(
                     f"External $ref {reference!r} is not supported; use a package-relative path"
                 )
-            target_path = (base_dir / file_part).resolve()
+            file_path = Path(file_part)
+            if file_path.is_absolute():
+                raise SchemaError(
+                    f"Absolute $ref path {file_part!r} is not allowed; use a package-relative path"
+                )
+            target_path = (base_dir / file_path).resolve()
+            if not target_path.is_relative_to(self._allowed_root):
+                raise SchemaError(
+                    f"$ref path {file_part!r} escapes the schema directory {self._allowed_root}"
+                )
             if target_path in self._documents:
                 target_document = self._documents[target_path]
             else:
@@ -228,7 +241,10 @@ def _is_number(value: Any) -> bool:
 
 
 def _is_integer(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    """JSON Schema integers include floats with no fractional part."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
 
 
 def _matches_type(value: Any, type_name: str) -> bool:
@@ -343,10 +359,19 @@ def _check_format(value: str, fmt: str, path: str) -> dict[str, str] | None:
         if not valid:
             return _error(path, f"String is not a valid date: {value!r}")
     elif fmt == "date-time":
-        valid = DATE_TIME_PATTERN.fullmatch(value) is not None
-        if valid:
+        match = DATE_TIME_PATTERN.fullmatch(value)
+        valid = match is not None
+        if match is not None:
+            # Normalize to the strictest form accepted by Python 3.10:
+            # uppercase T, at most six fractional digits, numeric offset.
+            normalized = f"{value[:10]}T{value[11:19]}"
+            fraction = match.group("fraction")
+            if fraction:
+                normalized += f".{fraction[:6]}"
+            offset = match.group("offset")
+            normalized += "+00:00" if offset in ("Z", "z") else offset
             try:
-                datetime.datetime.fromisoformat(value.replace("Z", "+00:00").replace("z", "+00:00"))
+                datetime.datetime.fromisoformat(normalized)
             except ValueError:
                 valid = False
         if not valid:
@@ -604,7 +629,7 @@ def validate_instance(instance: Any, schema: Any, root: Any) -> list[dict[str, s
     """
     _scan_supported_keywords(schema, "$")
     document, base_dir = _root_context(schema, root)
-    return _validate(instance, schema, document, base_dir, "$", 0, _RefResolver())
+    return _validate(instance, schema, document, base_dir, "$", 0, _RefResolver(base_dir))
 
 
 def _is_envelope(value: Any) -> bool:
