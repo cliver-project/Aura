@@ -4,24 +4,34 @@ A recipe declares what a harness export contains. Built-in recipes live under
 ``bundles/<name>``; owner-private recipes live under ``var/bundles/<name>``.
 A directory counts as a recipe only when it contains ``recipe.json``; an
 existing private recipe overrides a built-in recipe with the same directory name
-even if the private copy is malformed. Assembly, export orchestration, and
-recording arrive in later tasks; this module currently owns resolution and
-listing.
+even if the private copy is malformed. This module owns resolution, listing, and
+deterministic package assembly; export orchestration and recording arrive in
+later tasks.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import ipaddress
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from aura.config import get_settings
+from aura.config import LOCAL_HOSTNAMES, REPO_ROOT, get_settings
+from aura.models import McpServer
+from aura.services.mcp_service import SECRET_MARKERS
 
 NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 SEMVER_RE = re.compile(
@@ -35,6 +45,64 @@ SKILL_FRONTMATTER_KEYS = frozenset({"name", "description"})
 SKILL_METADATA_KEYS = ("version", "license", "source")
 SOURCE_BUILTIN = "builtin"
 SOURCE_PRIVATE = "private"
+
+# Packaging
+SENSITIVITY_RANK = {"public": 0, "internal": 1, "confidential": 2}
+SENSITIVITY_BY_RANK = {rank: level for level, rank in SENSITIVITY_RANK.items()}
+TRANSPORT_ALIASES = {
+    "stdio": "stdio",
+    "http": "streamable-http",
+    "streamable-http": "streamable-http",
+}
+SKIPPED_DIRECTORY = "__pycache__"
+SKIPPED_SUFFIX = ".pyc"
+ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+ZIP_EXTERNAL_ATTR = 0o644 << 16
+CHECKER_TIMEOUT_SECONDS = 120
+PROVENANCE_VERSION = "1.0"
+PROVENANCE_RELATIVE = "references/provenance.json"
+
+# Secret scanning
+TOKEN_PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
+BRACE_PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
+AUTHORIZATION_BEARER = re.compile(r"(?i)\bauthorization\b\s*[:=]\s*bearer\s+(\S+)")
+PRIVATE_KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+URL_PATTERN = re.compile(r"https?://\S+")
+ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9_+.~=$-]{16,}")
+HEX_TOKEN = re.compile(r"[0-9a-fA-F]+")
+WINDOWS_ABSOLUTE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+CODE_PUNCTUATION = frozenset("{}()[]<>;,")
+SCALAR_VALUE = re.compile(r"[A-Za-z0-9_+.~:@/=$-]+")
+KNOWN_TOKEN_PATTERNS = (
+    (re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}"), "known token prefix 'sk-'"),
+    (re.compile(r"(?<![A-Za-z0-9])ghp_[A-Za-z0-9]{12,}"), "known token prefix 'ghp_'"),
+    (
+        re.compile(r"(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{12,}"),
+        "known token prefix 'github_pat_'",
+    ),
+    (
+        re.compile(r"(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{8,}"),
+        "known token prefix 'xox-'",
+    ),
+    (
+        re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{8,}(?![A-Za-z0-9])"),
+        "known token prefix 'AKIA'",
+    ),
+)
+SECRET_ASSIGNMENT_PATTERNS = (
+    re.compile(
+        r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTH)[A-Z0-9_]*)"
+        r"[ \t]*=[ \t]*(\"[^\"]*\"|'[^']*'|[^\s]+)"
+    ),
+    re.compile(
+        r"[\"']([^\"'\n]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTH)[^\"'\n]*)[\"']"
+        r"[ \t]*:[ \t]*[\"']([^\"'\n]*)[\"']"
+    ),
+    re.compile(
+        r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTH)[A-Z0-9_]*)"
+        r"[ \t]*:[ \t]*([^\s]+)"
+    ),
+)
 
 
 class RecipeError(ValueError):
@@ -192,6 +260,526 @@ def _check_skill_file(skill_dir: Path, recipe_root: Path, recipe_name: str) -> N
         raise RecipeError(f"SKILL.md front matter name must equal the recipe name {recipe_name!r}")
 
 
+def _validate_bundle_id(bundle_id: str) -> str:
+    if (
+        not bundle_id
+        or bundle_id in {".", ".."}
+        or "\x00" in bundle_id
+        or "/" in bundle_id
+        or "\\" in bundle_id
+    ):
+        raise PackageError("bundle_id must be a single file-name-safe identifier")
+    return bundle_id
+
+
+def _validate_knowledge_name(name: str) -> None:
+    if (
+        not name
+        or name in {".", ".."}
+        or "\x00" in name
+        or "/" in name
+        or "\\" in name
+        or Path(name).is_absolute()
+    ):
+        raise PackageError(f"invalid knowledge dataset name: {name!r}")
+
+
+def _normalized_bytes(data: bytes) -> bytes:
+    """Normalize UTF-8 text line endings; leave binary content unchanged."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+
+
+def _iter_source_files(root: Path, label: str):
+    """Yield regular files under ``root`` sorted by relative path, rejecting symlinks."""
+    if not root.is_dir():
+        raise PackageError(f"{label} is not a directory: {root}")
+    collected: list[tuple[Path, str]] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        base = Path(dirpath)
+        dirnames.sort()
+        for dirname in dirnames:
+            candidate = base / dirname
+            if candidate.is_symlink():
+                relative = candidate.relative_to(root).as_posix()
+                raise PackageError(f"{label} contains a symlink: {relative}")
+        dirnames[:] = [dirname for dirname in dirnames if dirname != SKIPPED_DIRECTORY]
+        for filename in sorted(filenames):
+            candidate = base / filename
+            relative = candidate.relative_to(root).as_posix()
+            if candidate.is_symlink():
+                raise PackageError(f"{label} contains a symlink: {relative}")
+            if filename.endswith(SKIPPED_SUFFIX):
+                continue
+            if not candidate.is_file():
+                raise PackageError(f"{label} contains a non-regular file: {relative}")
+            collected.append((candidate, relative))
+    collected.sort(key=lambda item: item[1])
+    yield from collected
+
+
+def _copy_tree(source: Path, destination: Path, label: str) -> None:
+    for path, relative in _iter_source_files(source, label):
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise PackageError(f"{label} file {relative} is unreadable: {exc}") from exc
+        target.write_bytes(_normalized_bytes(data))
+
+
+def _tree_hash(root: Path, *, exclude: frozenset[str] = frozenset()) -> str:
+    """Hash normalized file contents and relative paths under ``root``."""
+    digest = hashlib.sha256()
+    for path, relative in _iter_source_files(root, "package tree"):
+        if relative in exclude:
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise PackageError(f"package file {relative} is unreadable: {exc}") from exc
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(hashlib.sha256(_normalized_bytes(data)).hexdigest().encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+
+
+def _resolve_inside(path: Path, root: Path, label: str) -> Path:
+    try:
+        resolved = path.resolve()
+        resolved_root = root.resolve()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise PackageError(f"{label} could not be resolved: {exc}") from exc
+    if not resolved.is_relative_to(resolved_root):
+        raise PackageError(f"{label} must stay inside {resolved_root}")
+    return resolved
+
+
+def _read_knowledge_manifest(dataset: Path, name: str) -> dict[str, Any]:
+    path = dataset / "manifest.json"
+    if not path.is_file():
+        raise PackageError(f"knowledge dataset '{name}' is missing manifest.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json is unreadable or invalid: {exc}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise PackageError(f"knowledge dataset '{name}' manifest.json must be a JSON object")
+    if data.get("name") != name:
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json 'name' must equal '{name}'"
+        )
+    if not isinstance(data.get("schema_version"), str) or not data["schema_version"].strip():
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json 'schema_version' must be non-empty"
+        )
+    version = data.get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json 'version' must be a non-empty string"
+        )
+    sensitivity = data.get("sensitivity")
+    if sensitivity not in SENSITIVITY_RANK:
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json 'sensitivity' must be "
+            "public, internal, or confidential"
+        )
+    license_value = data.get("license")
+    if not isinstance(license_value, str) or not license_value.strip():
+        raise PackageError(
+            f"knowledge dataset '{name}' manifest.json 'license' must be a non-empty string"
+        )
+    return data
+
+
+def _is_blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        return not value
+    return False
+
+
+def _require_provenance(server: McpServer) -> None:
+    for field in ("source_type", "source_url", "version", "license", "health_check"):
+        if _is_blank(getattr(server, field, None)):
+            raise PackageError(
+                f"MCP server '{server.name}' is missing provenance field '{field}'"
+            )
+
+
+def _normalized_transport(server: McpServer) -> str:
+    transport = str(server.transport or "").strip().lower()
+    if transport == "sse":
+        raise PackageError(f"MCP server '{server.name}' uses SSE, which is not supported")
+    normalized = TRANSPORT_ALIASES.get(transport)
+    if normalized is None:
+        raise PackageError(
+            f"MCP server '{server.name}' has unsupported transport {transport!r}"
+        )
+    return normalized
+
+
+def _validated_args(server: McpServer) -> list[str]:
+    raw = server.args if server.args is not None else []
+    if not isinstance(raw, (list, tuple)):
+        raise PackageError(f"MCP server '{server.name}' args must be a list of strings")
+    args: list[str] = []
+    for argument in raw:
+        if not isinstance(argument, str):
+            raise PackageError(f"MCP server '{server.name}' args must be a list of strings")
+        if (
+            argument.startswith("~")
+            or Path(argument).is_absolute()
+            or WINDOWS_ABSOLUTE_PATH.match(argument)
+        ):
+            raise PackageError(
+                f"MCP server '{server.name}' arg must be a relative path: {argument!r}"
+            )
+        args.append(argument)
+    return args
+
+
+def _convert_mapping_value(key: str, value: str) -> str:
+    converted = BRACE_PLACEHOLDER.sub(
+        lambda match: "${" + match.group(1).upper() + "}", value
+    )
+    if not converted:
+        return ""
+    if any(marker in key.upper() for marker in SECRET_MARKERS) and not TOKEN_PLACEHOLDER.search(
+        converted
+    ):
+        return "${" + key + "}"
+    return converted
+
+
+def _converted_mapping(server: McpServer, values: Any, section: str) -> dict[str, str]:
+    if values is None:
+        return {}
+    if not isinstance(values, dict):
+        raise PackageError(
+            f"MCP server '{server.name}' {section} must map strings to strings"
+        )
+    converted: dict[str, str] = {}
+    for key, value in values.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise PackageError(
+                f"MCP server '{server.name}' {section} must map strings to strings"
+            )
+        converted[key] = _convert_mapping_value(key, value)
+    return converted
+
+
+def _validate_http_url(server: McpServer, url: str) -> None:
+    if not url.strip():
+        raise PackageError(f"MCP server '{server.name}' is streamable-http but has no url")
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError as exc:
+        raise PackageError(f"MCP server '{server.name}' url is invalid: {exc}") from exc
+    if parts.scheme not in {"http", "https"} or not host:
+        raise PackageError(
+            f"MCP server '{server.name}' url must be an absolute http(s) URL"
+        )
+    lowered = host.lower()
+    local = (
+        lowered in LOCAL_HOSTNAMES
+        or lowered == "0.0.0.0"
+        or lowered.endswith(".localhost")
+    )
+    if not local:
+        try:
+            address = ipaddress.ip_address(lowered)
+        except ValueError:
+            address = None
+        if address is not None and (
+            address.is_loopback
+            or address.is_private
+            or address.is_link_local
+            or address.is_unspecified
+        ):
+            local = True
+    if local:
+        raise PackageError(f"MCP server '{server.name}' must not use a local url: {url}")
+
+
+def _server_entry(server: McpServer, transport: str) -> dict[str, Any]:
+    if transport == "stdio":
+        command = str(server.command or "").strip()
+        if not command:
+            raise PackageError(f"MCP server '{server.name}' is stdio but has no command")
+        return {
+            "type": "stdio",
+            "command": command,
+            "args": _validated_args(server),
+            "env": _converted_mapping(server, server.env, "env"),
+        }
+    url = BRACE_PLACEHOLDER.sub(
+        lambda match: "${" + match.group(1).upper() + "}", str(server.url or "")
+    )
+    _validate_http_url(server, url)
+    return {
+        "type": "streamable-http",
+        "url": url,
+        "headers": _converted_mapping(server, server.headers, "headers"),
+    }
+
+
+def _pipeline_tools(package_dir: Path, server_name: str) -> list[str]:
+    path = package_dir / "references" / "pipeline.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PackageError(
+            f"references/pipeline.json is unreadable or invalid: {exc}"
+        ) from exc
+    if not isinstance(raw, dict):
+        raise PackageError("references/pipeline.json must be a JSON object")
+    capabilities = raw.get("capabilities")
+    if not isinstance(capabilities, dict):
+        raise PackageError("references/pipeline.json must declare a 'capabilities' object")
+    tools: set[str] = set()
+    for capability in capabilities.values():
+        if not isinstance(capability, dict) or capability.get("server") != server_name:
+            continue
+        for key in ("tool", "then"):
+            value = capability.get(key)
+            if isinstance(value, str) and value.strip():
+                tools.add(value)
+    return sorted(tools)
+
+
+def _read_contracts(package_dir: Path) -> list[dict[str, Any]]:
+    contracts_dir = package_dir / "references" / "contracts"
+    entries: list[dict[str, Any]] = []
+    if not contracts_dir.is_dir():
+        return entries
+    for path in sorted(contracts_dir.glob("*.schema.json")):
+        if path.is_symlink():
+            raise PackageError(f"contracts contain a symlink: {path.name}")
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise PackageError(f"contract {path.name} is unreadable or invalid: {exc}") from exc
+        if not isinstance(data, dict):
+            raise PackageError(f"contract {path.name} must be a JSON object")
+        version = data.get("schema_version")
+        if not isinstance(version, str) or not version.strip():
+            raise PackageError(f"contract {path.name} is missing a non-empty schema_version")
+        entries.append(
+            {"name": path.name.removesuffix(".schema.json"), "schema_version": version}
+        )
+    entries.sort(key=lambda entry: entry["name"])
+    return entries
+
+
+def _run_package_checker(package_dir: Path) -> None:
+    checker = package_dir / "scripts" / "check_package.py"
+    try:
+        result = subprocess.run(
+            [sys.executable, "-B", str(checker), "--root", str(package_dir)],
+            cwd=package_dir,
+            capture_output=True,
+            text=True,
+            timeout=CHECKER_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise PackageError(
+            f"package checker timed out after {CHECKER_TIMEOUT_SECONDS} seconds"
+        ) from exc
+    except OSError as exc:
+        raise PackageError(f"package checker could not run: {exc}") from exc
+    if result.returncode != 0:
+        output = f"{result.stdout or ''}{result.stderr or ''}".strip()
+        raise PackageError(
+            f"package checker failed with exit code {result.returncode}: {output[-4000:]}"
+        )
+
+
+def _is_placeholder(value: str) -> bool:
+    return bool(TOKEN_PLACEHOLDER.search(value) or BRACE_PLACEHOLDER.search(value))
+
+
+def _assignment_value_is_secret(raw_value: str) -> bool:
+    """Recognize one scalar token that looks like an assigned secret value."""
+    value = raw_value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    if not value or _is_placeholder(value):
+        return False
+    if any(character in CODE_PUNCTUATION or character.isspace() for character in value):
+        return False
+    return bool(SCALAR_VALUE.fullmatch(value))
+
+
+def _high_entropy_tokens(text: str, minimum: int):
+    """Yield credential-shaped tokens after masking URLs and placeholders."""
+    masked = URL_PATTERN.sub(" ", text)
+    for match in ENTROPY_TOKEN.finditer(masked):
+        token = match.group(0).strip("\"'`.,;:()[]{}<>|")
+        if len(token) < minimum or _is_placeholder(token):
+            continue
+        if not (
+            any(character.isupper() for character in token)
+            and any(character.islower() for character in token)
+            and any(character.isdigit() for character in token)
+        ):
+            continue
+        if HEX_TOKEN.fullmatch(token) or "://" in token:
+            continue
+        yield token
+
+
+def _scan_text(text: str) -> list[str]:
+    findings: list[str] = []
+    for pattern, description in KNOWN_TOKEN_PATTERNS:
+        if pattern.search(text):
+            findings.append(description)
+    if PRIVATE_KEY_HEADER.search(text):
+        findings.append("private key header")
+    for match in AUTHORIZATION_BEARER.finditer(text):
+        if not _is_placeholder(match.group(1)):
+            findings.append("literal Authorization Bearer value")
+            break
+    for pattern in SECRET_ASSIGNMENT_PATTERNS:
+        for match in pattern.finditer(text):
+            if _assignment_value_is_secret(match.group(2)):
+                findings.append(f"secret-like assignment for '{match.group(1)}'")
+                break
+    if any(_high_entropy_tokens(text, 32)):
+        findings.append("high-entropy value")
+    home_markers = (str(Path.home()), str(REPO_ROOT), "/Users/", "/home/", "C:\\Users\\")
+    if any(marker and marker in text for marker in home_markers):
+        findings.append("absolute home path")
+    return findings
+
+
+def _scan_mcp_mappings(package_dir: Path) -> list[str]:
+    path = package_dir / "mcp.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PackageError(f"mcp.json is unreadable or invalid: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PackageError("mcp.json must be a JSON object")
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        raise PackageError("mcp.json must contain an 'mcpServers' object")
+    findings: list[str] = []
+    for server_name in sorted(servers):
+        entry = servers[server_name]
+        if not isinstance(entry, dict):
+            continue
+        for section in ("env", "headers"):
+            values = entry.get(section)
+            if not isinstance(values, dict):
+                continue
+            for key in sorted(values):
+                value = values[key]
+                if isinstance(value, str) and value and any(_high_entropy_tokens(value, 20)):
+                    findings.append(
+                        f"mcp.json: high-entropy {section} value for '{key}'"
+                    )
+    return findings
+
+
+def _scan_package(package_dir: Path) -> None:
+    findings: set[str] = set()
+    for path, relative in _iter_source_files(package_dir, "package tree"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        except OSError as exc:
+            raise PackageError(f"package file {relative} is unreadable: {exc}") from exc
+        findings.update(f"{relative}: {reason}" for reason in _scan_text(text))
+    findings.update(_scan_mcp_mappings(package_dir))
+    if findings:
+        lines = "\n".join(f"- {finding}" for finding in sorted(findings))
+        raise PackageError(f"secret scan failed:\n{lines}")
+
+
+def _package_files(package_dir: Path, recipe_name: str) -> list[dict[str, Any]]:
+    files: list[dict[str, Any]] = []
+    for path, relative in _iter_source_files(package_dir, "package tree"):
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise PackageError(f"package file {relative} is unreadable: {exc}") from exc
+        files.append(
+            {
+                "path": f"{recipe_name}/{relative}",
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+    files.sort(key=lambda entry: entry["path"])
+    return files
+
+
+def _write_zip(package_dir: Path, recipe_name: str, zip_path: Path) -> str:
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = zip_path.with_name(f"{zip_path.name}.tmp")
+    try:
+        with zipfile.ZipFile(
+            temporary,
+            "w",
+            compression=zipfile.ZIP_DEFLATED,
+            compresslevel=9,
+        ) as archive:
+            for path, relative in _iter_source_files(package_dir, "package tree"):
+                info = zipfile.ZipInfo(
+                    f"{recipe_name}/{relative}", date_time=ZIP_TIMESTAMP
+                )
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.create_system = 3
+                info.external_attr = ZIP_EXTERNAL_ATTR
+                try:
+                    data = path.read_bytes()
+                except OSError as exc:
+                    raise PackageError(
+                        f"package file {relative} is unreadable: {exc}"
+                    ) from exc
+                archive.writestr(info, data)
+        data = temporary.read_bytes()
+        sha256 = hashlib.sha256(data).hexdigest()
+        os.replace(temporary, zip_path)
+        return sha256
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def _write_sidecar(exports_dir: Path, bundle_id: str, sha256: str) -> None:
+    path = exports_dir / f"{bundle_id}.zip.sha256"
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(
+        f"{sha256}  {bundle_id}.zip\n", encoding="utf-8", newline="\n"
+    )
+    os.replace(temporary, path)
+
+
 class SkillPackagesService:
     def __init__(
         self,
@@ -321,3 +909,177 @@ class SkillPackagesService:
             target=payload.target,
             skill_metadata=dict(payload.skill_metadata),
         )
+
+    def build(
+        self, recipe: Recipe, servers: list[McpServer], bundle_id: str
+    ) -> ExportBuild:
+        """Assemble one deterministic skill package zip from a resolved recipe."""
+        bundle_id = _validate_bundle_id(bundle_id)
+        if not NAME_RE.fullmatch(recipe.name):
+            raise PackageError(f"invalid recipe name {recipe.name!r}")
+        tmp_root = self.exports_dir / ".tmp" / bundle_id
+        package_dir = tmp_root / recipe.name
+        try:
+            self.exports_dir.mkdir(parents=True, exist_ok=True)
+            if tmp_root.exists():
+                shutil.rmtree(tmp_root)
+            package_dir.mkdir(parents=True)
+            self._copy_skill(recipe, package_dir)
+            knowledge_entries, max_sensitivity = self._copy_knowledge(recipe, package_dir)
+            self._copy_evals(recipe, package_dir)
+            mcp_entries = self._write_mcp_json(recipe, servers, package_dir)
+            contracts = _read_contracts(package_dir)
+            skill_sha256 = _tree_hash(
+                package_dir, exclude=frozenset({PROVENANCE_RELATIVE})
+            )
+            metadata = recipe.skill_metadata or {}
+            provenance = {
+                "schema_version": PROVENANCE_VERSION,
+                "package": {"name": recipe.name, "version": recipe.version},
+                "skills": [
+                    {
+                        "name": recipe.name,
+                        "version": metadata.get("version") or recipe.version,
+                        "sha256": skill_sha256,
+                        "source": metadata.get("source") or recipe.source,
+                        "license": metadata.get("license") or "unknown",
+                    }
+                ],
+                "mcp": mcp_entries,
+                "knowledge": knowledge_entries,
+                "contracts": contracts,
+            }
+            _write_json(package_dir / PROVENANCE_RELATIVE, provenance)
+            _run_package_checker(package_dir)
+            _scan_package(package_dir)
+            files = _package_files(package_dir, recipe.name)
+            manifest = {
+                "recipe": recipe.name,
+                "package": recipe.name,
+                "version": recipe.version,
+                "source": recipe.source,
+                "skill_sha256": skill_sha256,
+                "knowledge": knowledge_entries,
+                "mcp_servers": mcp_entries,
+                "files": files,
+                "file_count": len(files),
+                "total_bytes": sum(entry["size"] for entry in files),
+                "max_sensitivity": max_sensitivity,
+            }
+            zip_path = self.exports_dir / f"{bundle_id}.zip"
+            sha256 = _write_zip(package_dir, recipe.name, zip_path)
+            _write_sidecar(self.exports_dir, bundle_id, sha256)
+            return ExportBuild(zip_path=zip_path, sha256=sha256, manifest=manifest)
+        except PackageError:
+            raise
+        except OSError as exc:
+            raise PackageError(f"package assembly failed: {exc}") from exc
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+
+    def _copy_skill(self, recipe: Recipe, package_dir: Path) -> None:
+        skill_source = _resolve_inside(recipe.skill_source, recipe.root, "skill source")
+        if not skill_source.is_dir():
+            raise PackageError(f"skill source is not a directory: {skill_source}")
+        _copy_tree(skill_source, package_dir, "skill source")
+        if not (package_dir / "SKILL.md").is_file():
+            raise PackageError("skill source is missing SKILL.md")
+
+    def _resolve_knowledge(self, name: str, recipe: Recipe) -> Path:
+        _validate_knowledge_name(name)
+        candidates = (
+            (self.private_knowledge_dir, "owner knowledge directory"),
+            (recipe.root / "knowledge", "recipe knowledge directory"),
+            (self.knowledge_dir, "shared knowledge directory"),
+        )
+        for root, label in candidates:
+            try:
+                resolved_root = root.resolve()
+                candidate = (root / name).resolve()
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise PackageError(
+                    f"knowledge dataset '{name}' could not be resolved: {exc}"
+                ) from exc
+            if not candidate.is_relative_to(resolved_root):
+                raise PackageError(f"knowledge dataset '{name}' escapes the {label}")
+            if not candidate.is_dir():
+                continue
+            if not (candidate / "manifest.json").is_file():
+                raise PackageError(f"knowledge dataset '{name}' is missing manifest.json")
+            return candidate
+        raise PackageError(f"knowledge dataset '{name}' was not found")
+
+    def _copy_knowledge(
+        self, recipe: Recipe, package_dir: Path
+    ) -> tuple[list[dict[str, Any]], str]:
+        entries: list[dict[str, Any]] = []
+        highest = SENSITIVITY_RANK["public"]
+        for name in sorted(recipe.knowledge):
+            dataset = self._resolve_knowledge(name, recipe)
+            manifest = _read_knowledge_manifest(dataset, name)
+            destination = package_dir / "references" / "knowledge" / name
+            _copy_tree(dataset, destination, f"knowledge dataset '{name}'")
+            entries.append(
+                {
+                    "name": name,
+                    "version": manifest["version"],
+                    "sha256": _tree_hash(destination),
+                    "sensitivity": manifest["sensitivity"],
+                    "license": manifest["license"],
+                }
+            )
+            highest = max(highest, SENSITIVITY_RANK[manifest["sensitivity"]])
+        return entries, SENSITIVITY_BY_RANK[highest]
+
+    def _copy_evals(self, recipe: Recipe, package_dir: Path) -> None:
+        if recipe.evals is None:
+            return
+        if Path(recipe.evals).is_absolute() or "\x00" in recipe.evals:
+            raise PackageError("evals must be a relative path inside the recipe directory")
+        source = _resolve_inside(
+            recipe.root / recipe.evals, recipe.root, "evals directory"
+        )
+        if not source.is_dir():
+            raise PackageError(f"evals directory does not exist: {recipe.evals}")
+        cases = sorted(path for path in source.iterdir() if path.is_dir())
+        if not cases:
+            raise PackageError("evals must contain at least one case")
+        _copy_tree(source, package_dir / "references" / "examples", "evals directory")
+
+    def _write_mcp_json(
+        self, recipe: Recipe, servers: list[McpServer], package_dir: Path
+    ) -> list[dict[str, Any]]:
+        available = {server.name: server for server in servers}
+        selected: list[McpServer] = []
+        for name in sorted(recipe.mcp_servers):
+            server = available.get(name)
+            if server is None:
+                raise PackageError(f"MCP server '{name}' is not available")
+            if server.enabled is not None and not server.enabled:
+                raise PackageError(f"MCP server '{name}' is disabled")
+            _require_provenance(server)
+            selected.append(server)
+        entries: list[dict[str, Any]] = []
+        mcp_servers: dict[str, Any] = {}
+        for server in sorted(selected, key=lambda item: item.name):
+            transport = _normalized_transport(server)
+            mcp_servers[server.name] = _server_entry(server, transport)
+            health_check = server.health_check
+            entries.append(
+                {
+                    "name": server.name,
+                    "version": server.version,
+                    "source": server.source_url,
+                    "license": server.license,
+                    "source_type": server.source_type,
+                    "transport": transport,
+                    "tools": _pipeline_tools(package_dir, server.name),
+                    "health_check": (
+                        dict(health_check)
+                        if isinstance(health_check, dict)
+                        else health_check
+                    ),
+                }
+            )
+        _write_json(package_dir / "mcp.json", {"mcpServers": mcp_servers})
+        return entries

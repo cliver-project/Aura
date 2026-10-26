@@ -8,15 +8,23 @@ touched.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from aura.config import get_settings
-from aura.services.skill_packages import RecipeError, SkillPackagesService
+from aura.models import McpServer
+from aura.services.skill_packages import (
+    PackageError,
+    Recipe,
+    RecipeError,
+    SkillPackagesService,
+)
 
 
 def recipe_payload(name: str, version: str = "0.1.0") -> dict[str, Any]:
@@ -472,3 +480,618 @@ def test_list_recipes_survives_evals_symlink_loop(tmp_path: Path) -> None:
     assert views[0]["error"]
     with pytest.raises(RecipeError):
         service.resolve_recipe("demo")
+
+
+# ---------------------------------------------------------------------------
+# Package assembly (Task 11)
+# ---------------------------------------------------------------------------
+
+DEMO_SKILL = "demo-skill"
+KNOWLEDGE_NAME = "amazon-us-eu-apparel"
+
+CHECKER_STUB = (
+    '"""Stub package checker used by assembly tests."""\n'
+    "import json\n"
+    "\n"
+    'print(json.dumps({"valid": True}))\n'
+)
+FAILING_CHECKER_STUB = (
+    "import sys\n"
+    "\n"
+    'print("stub failure: package is broken")\n'
+    "sys.exit(1)\n"
+)
+
+
+def write_knowledge_dataset(
+    root: Path,
+    name: str,
+    *,
+    version: str = "2026.10.0",
+    sensitivity: str = "internal",
+) -> Path:
+    dataset = root / name
+    dataset.mkdir(parents=True, exist_ok=True)
+    (dataset / "manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "name": name,
+                "version": version,
+                "sensitivity": sensitivity,
+                "license": "owner-curated",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (dataset / "taxonomy.json").write_text('{"shirt": true}', encoding="utf-8")
+    return dataset
+
+
+def make_export_bundle(
+    root: Path,
+    name: str = DEMO_SKILL,
+    *,
+    knowledge: tuple[str, ...] = (KNOWLEDGE_NAME,),
+    server: str = "demo",
+) -> Path:
+    """Create a bundle shaped for package assembly: skill, knowledge, and evals."""
+    bundle = root / name
+    (bundle / "skill/scripts").mkdir(parents=True)
+    (bundle / "skill/references/contracts").mkdir(parents=True)
+    (bundle / "evals/clean-shirt").mkdir(parents=True)
+    (bundle / "skill/SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: Demo harness.\n---\n\n# Demo\n", encoding="utf-8"
+    )
+    (bundle / "skill/scripts/check_package.py").write_text(CHECKER_STUB, encoding="utf-8")
+    pipeline = {
+        "schema_version": "1.0",
+        "name": name,
+        "capabilities": {
+            "document.extract_text": {"server": server, "tool": "tool_a", "then": "tool_b"},
+        },
+        "inputs": {"product": {"schema": "references/contracts/product-input.schema.json"}},
+        "steps": [],
+    }
+    (bundle / "skill/references/pipeline.json").write_text(json.dumps(pipeline), encoding="utf-8")
+    (bundle / "skill/references/contracts/step-result.schema.json").write_text(
+        json.dumps({"schema_version": "1.0"}), encoding="utf-8"
+    )
+    (bundle / "evals/clean-shirt/source.txt").write_text("A navy cotton shirt.\n", encoding="utf-8")
+    for dataset_name in knowledge:
+        write_knowledge_dataset(bundle / "knowledge", dataset_name)
+    payload = recipe_payload(name)
+    payload["mcp_servers"] = [server]
+    payload["knowledge"] = list(knowledge)
+    write_recipe(bundle, payload)
+    return bundle
+
+
+def make_export_server(**overrides: Any) -> McpServer:
+    values: dict[str, Any] = {
+        "id": "mcp-demo",
+        "name": "demo",
+        "description": "Demo MCP server.",
+        "transport": "stdio",
+        "command": "demo-server",
+        "args": ["--transport", "stdio"],
+        "env": {},
+        "url": "",
+        "headers": {},
+        "enabled": True,
+        "source_type": "open-source",
+        "source_url": "https://example.com/demo-mcp",
+        "version": "1.2.3",
+        "license": "MIT",
+        "health_check": {
+            "description": "Run tool_a.",
+            "tool": "tool_a",
+            "expected": "one result",
+        },
+    }
+    values.update(overrides)
+    return McpServer(**values)
+
+
+def make_export_fixture(
+    tmp_path: Path,
+    *,
+    env: dict[str, str] | None = None,
+    knowledge: tuple[str, ...] = (KNOWLEDGE_NAME,),
+    **server_overrides: Any,
+) -> tuple[SkillPackagesService, Recipe, list[McpServer]]:
+    service = make_service(tmp_path)
+    make_export_bundle(service.bundles_dir, knowledge=knowledge)
+    server_overrides.setdefault("env", dict(env or {}))
+    server = make_export_server(**server_overrides)
+    return service, service.resolve_recipe(DEMO_SKILL), [server]
+
+
+def snapshot_tree(root: Path) -> dict[str, str]:
+    snapshot: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        if "__pycache__" in path.parts or path.suffix == ".pyc" or not path.is_file():
+            continue
+        snapshot[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return snapshot
+
+
+def test_build_writes_expected_structure_and_provenance(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    build = service.build(recipe, servers, "bundle-1")
+    assert build.zip_path == service.exports_dir / "bundle-1.zip"
+    assert build.sha256 == hashlib.sha256(build.zip_path.read_bytes()).hexdigest()
+
+    with zipfile.ZipFile(build.zip_path) as archive:
+        names = archive.namelist()
+        provenance = json.loads(archive.read("demo-skill/references/provenance.json"))
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+        entries = {info.filename: archive.read(info.filename) for info in archive.infolist()}
+        for info in archive.infolist():
+            assert info.date_time == (1980, 1, 1, 0, 0, 0)
+            assert info.external_attr == 0o644 << 16
+
+    assert names[0].startswith("demo-skill/")
+    assert names == sorted(names)
+    assert "demo-skill/SKILL.md" in names
+    assert "demo-skill/mcp.json" in names
+    assert "demo-skill/references/knowledge/amazon-us-eu-apparel/manifest.json" in names
+    assert "demo-skill/references/examples/clean-shirt/source.txt" in names
+
+    assert provenance["schema_version"] == "1.0"
+    assert "created_at" not in provenance["package"]
+    assert provenance["package"] == {"name": DEMO_SKILL, "version": "0.1.0"}
+    assert provenance["skills"] == [
+        {
+            "name": DEMO_SKILL,
+            "version": "0.1.0",
+            "sha256": build.manifest["skill_sha256"],
+            "source": "owner",
+            "license": "proprietary",
+        }
+    ]
+    assert provenance["mcp"][0]["tools"] == ["tool_a", "tool_b"]
+    assert provenance["mcp"][0]["name"] == "demo"
+    assert provenance["mcp"][0]["transport"] == "stdio"
+    assert provenance["mcp"][0]["source"] == "https://example.com/demo-mcp"
+    assert provenance["knowledge"][0]["name"] == KNOWLEDGE_NAME
+    assert provenance["knowledge"][0]["version"] == "2026.10.0"
+    assert provenance["knowledge"][0]["sensitivity"] == "internal"
+    assert provenance["contracts"] == [{"name": "step-result", "schema_version": "1.0"}]
+    assert mcp == {
+        "mcpServers": {
+            "demo": {
+                "args": ["--transport", "stdio"],
+                "command": "demo-server",
+                "env": {},
+                "type": "stdio",
+            }
+        }
+    }
+
+    manifest = build.manifest
+    assert manifest["recipe"] == DEMO_SKILL
+    assert manifest["package"] == DEMO_SKILL
+    assert manifest["version"] == "0.1.0"
+    assert manifest["source"] == "builtin"
+    assert manifest["knowledge"] == provenance["knowledge"]
+    assert manifest["mcp_servers"] == provenance["mcp"]
+    assert manifest["max_sensitivity"] == "internal"
+    assert manifest["file_count"] == len(names)
+    assert [entry["path"] for entry in manifest["files"]] == names
+    assert manifest["total_bytes"] == sum(entry["size"] for entry in manifest["files"])
+    for entry in manifest["files"]:
+        data = entries[entry["path"]]
+        assert entry["sha256"] == hashlib.sha256(data).hexdigest()
+        assert entry["size"] == len(data)
+    json.dumps(manifest)
+
+    sidecar = service.exports_dir / "bundle-1.zip.sha256"
+    assert sidecar.read_text(encoding="utf-8") == f"{build.sha256}  bundle-1.zip\n"
+    assert not (service.exports_dir / ".tmp" / "bundle-1").exists()
+
+
+def test_build_is_byte_identical_for_same_inputs(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    first = service.build(recipe, servers, "bundle-1")
+    second = service.build(recipe, servers, "bundle-2")
+    assert first.sha256 == second.sha256
+    assert first.zip_path.read_bytes() == second.zip_path.read_bytes()
+    assert first.manifest == second.manifest
+
+
+def test_rebuild_changes_hash_when_knowledge_changes(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    first = service.build(recipe, servers, "bundle-1")
+    (recipe.root / "knowledge" / KNOWLEDGE_NAME / "rules.json").write_text("{}")
+    second = service.build(recipe, servers, "bundle-2")
+    assert first.sha256 != second.sha256
+    assert first.manifest["skill_sha256"] != second.manifest["skill_sha256"]
+    assert first.manifest["knowledge"][0]["sha256"] != second.manifest["knowledge"][0]["sha256"]
+
+
+def test_build_skips_bytecode(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    pycache = recipe.skill_source / "scripts" / "__pycache__"
+    pycache.mkdir()
+    (pycache / "stale.cpython-312.pyc").write_bytes(b"bytecode")
+    (recipe.skill_source / "scripts" / "stale.pyc").write_bytes(b"bytecode")
+    first = service.build(recipe, servers, "bundle-1")
+    second = service.build(recipe, servers, "bundle-2")
+    with zipfile.ZipFile(first.zip_path) as archive:
+        names = archive.namelist()
+    assert not any("__pycache__" in name or name.endswith(".pyc") for name in names)
+    assert first.manifest["file_count"] == len(names)
+    assert first.sha256 == second.sha256
+
+
+def test_build_normalizes_text_line_endings(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "crlf.txt").write_bytes(b"one\r\ntwo\rthree\r\n")
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        assert archive.read("demo-skill/references/crlf.txt") == b"one\ntwo\nthree\n"
+
+
+def test_build_does_not_mutate_sources(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    roots = (recipe.root, recipe.skill_source, recipe.root / "knowledge", recipe.root / "evals")
+    before = {root: snapshot_tree(root) for root in roots}
+    service.build(recipe, servers, "bundle-1")
+    after = {root: snapshot_tree(root) for root in roots}
+    assert before == after
+
+
+def test_build_rejects_symlink_in_skill_tree(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    link = recipe.skill_source / "references" / "outside.txt"
+    try:
+        link.symlink_to(outside)
+    except (NotImplementedError, OSError) as exc:  # platform without symlink support
+        pytest.skip(f"symlinks unavailable: {exc}")
+    with pytest.raises(PackageError, match="symlink"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_symlink_in_knowledge_tree(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    link = recipe.root / "knowledge" / KNOWLEDGE_NAME / "outside.json"
+    try:
+        link.symlink_to(outside)
+    except (NotImplementedError, OSError) as exc:  # platform without symlink support
+        pytest.skip(f"symlinks unavailable: {exc}")
+    with pytest.raises(PackageError, match="symlink"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_mcp_env_secret_becomes_placeholder(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, env={"SERVICE_API_KEY": "supersecret"}
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+        provenance = archive.read("demo-skill/references/provenance.json")
+        contents = [archive.read(name) for name in archive.namelist()]
+    assert mcp["mcpServers"]["demo"]["env"] == {"SERVICE_API_KEY": "${SERVICE_API_KEY}"}
+    assert b"supersecret" not in provenance
+    assert all(b"supersecret" not in content for content in contents)
+
+
+def test_mcp_stdio_non_secret_env_keeps_literal(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, env={"DOCLING_MCP_CONVERSION_MODE": "local"}
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+    assert mcp["mcpServers"]["demo"]["env"] == {"DOCLING_MCP_CONVERSION_MODE": "local"}
+
+
+def test_mcp_empty_secret_values_stay_empty(tmp_path: Path) -> None:
+    stdio_service, stdio_recipe, stdio_servers = make_export_fixture(
+        tmp_path / "stdio", env={"SERVICE_API_KEY": ""}
+    )
+    stdio_build = stdio_service.build(stdio_recipe, stdio_servers, "bundle-1")
+    http_service, http_recipe, http_servers = make_export_fixture(
+        tmp_path / "http",
+        transport="http",
+        url="https://mcp.example.com/mcp",
+        headers={"Authorization": ""},
+    )
+    http_build = http_service.build(http_recipe, http_servers, "bundle-1")
+    with zipfile.ZipFile(stdio_build.zip_path) as archive:
+        stdio_mcp = json.loads(archive.read("demo-skill/mcp.json"))
+    with zipfile.ZipFile(http_build.zip_path) as archive:
+        http_mcp = json.loads(archive.read("demo-skill/mcp.json"))
+    assert stdio_mcp["mcpServers"]["demo"]["env"] == {"SERVICE_API_KEY": ""}
+    assert http_mcp["mcpServers"]["demo"]["headers"] == {"Authorization": ""}
+
+
+@pytest.mark.parametrize("transport", ["http", "streamable-http"])
+def test_mcp_http_transport_maps_to_streamable_http(
+    tmp_path: Path, transport: str
+) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport=transport,
+        url="https://mcp.example.com/mcp",
+        headers={"X-Client": "aura"},
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+        provenance = json.loads(archive.read("demo-skill/references/provenance.json"))
+    entry = mcp["mcpServers"]["demo"]
+    assert entry == {
+        "type": "streamable-http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": {"X-Client": "aura"},
+    }
+    assert provenance["mcp"][0]["transport"] == "streamable-http"
+
+
+def test_mcp_placeholders_convert_to_environment_references(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path,
+        transport="http",
+        url="https://mcp.example.com/{{tenant}}/mcp",
+        headers={"Authorization": "Bearer {{token}}", "X-Tenant": "{{tenant}}"},
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        mcp = json.loads(archive.read("demo-skill/mcp.json"))
+    entry = mcp["mcpServers"]["demo"]
+    assert entry["url"] == "https://mcp.example.com/${TENANT}/mcp"
+    assert entry["headers"] == {
+        "Authorization": "Bearer ${TOKEN}",
+        "X-Tenant": "${TENANT}",
+    }
+
+
+def test_mcp_high_entropy_env_value_fails_scan(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, env={"SERVICE_MODE": "Ab9dE2fG7hJ4kL6mN8pQ1rS3tU5v"}
+    )
+    with pytest.raises(PackageError, match="high-entropy"):
+        service.build(recipe, servers, "bundle-1")
+    assert not (service.exports_dir / ".tmp" / "bundle-1").exists()
+
+
+def test_mcp_sse_transport_is_rejected(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(
+        tmp_path, transport="sse", url="https://mcp.example.com/sse"
+    )
+    with pytest.raises(PackageError, match="SSE"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_requires_every_recipe_mcp_server(tmp_path: Path) -> None:
+    service, recipe, _ = make_export_fixture(tmp_path)
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, [], "bundle-1")
+
+
+def test_build_rejects_disabled_mcp_server(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, enabled=False)
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source_type", ""),
+        ("source_url", ""),
+        ("version", ""),
+        ("license", ""),
+        ("health_check", {}),
+    ],
+)
+def test_build_rejects_unprovenanced_mcp_server(
+    tmp_path: Path, field: str, value: Any
+) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, **{field: value})
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8000/mcp",
+        "http://127.0.0.1:8000/mcp",
+        "http://192.168.1.20/mcp",
+    ],
+)
+def test_build_rejects_local_http_urls(tmp_path: Path, url: str) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, transport="http", url=url)
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_empty_stdio_command(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, command="")
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_empty_http_url(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, transport="http", url="")
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize("argument", ["/etc/passwd", "~/secrets", "C:\\Users\\demo"])
+def test_build_rejects_absolute_and_tilde_args(tmp_path: Path, argument: str) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, args=[argument])
+    with pytest.raises(PackageError, match="demo"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_literal_token_in_text_file(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        "token sk-live-abcdefghijklmnopqrstuvwx\n", encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="known token"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_high_entropy_token_in_text_file(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        "credential Ab9dE2fG7hJ4kL6mN8pQ1rS3tU5vXyZ0w12\n", encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="high-entropy"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_absolute_home_path(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        "Source: /Users/example/private.txt\n", encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="absolute"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_secret_marker_assignment(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        "SERVICE_API_KEY=supersecret\n", encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="secret"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_rejects_literal_bearer_value(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        "Authorization: Bearer abc123def456ghi789\n", encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="Bearer"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_secret_scan_allows_checker_definitions_and_prose(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(
+        'SECRET_MARKERS = ("KEY", "TOKEN", "SECRET")\n'
+        "SUPPORTED_KEYWORDS = frozenset({\n"
+        "The front matter line must be 'key: value'.\n"
+        "token = raw_token.replace('{{', '${')\n"
+        "See https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N\n",
+        encoding="utf-8",
+    )
+    build = service.build(recipe, servers, "bundle-1")
+    assert build.sha256
+
+
+def test_build_fails_when_packaged_checker_fails(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "scripts" / "check_package.py").write_text(
+        FAILING_CHECKER_STUB, encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="stub failure"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_knowledge_precedence_private_then_recipe_local_then_shared(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    write_knowledge_dataset(service.private_knowledge_dir, KNOWLEDGE_NAME, version="3.0.0")
+    write_knowledge_dataset(service.knowledge_dir, KNOWLEDGE_NAME, version="1.0.0")
+    first = service.build(recipe, servers, "bundle-1")
+    assert first.manifest["knowledge"][0]["version"] == "3.0.0"
+    shutil.rmtree(service.private_knowledge_dir / KNOWLEDGE_NAME)
+    second = service.build(recipe, servers, "bundle-2")
+    assert second.manifest["knowledge"][0]["version"] == "2026.10.0"
+    shutil.rmtree(recipe.root / "knowledge" / KNOWLEDGE_NAME)
+    third = service.build(recipe, servers, "bundle-3")
+    assert third.manifest["knowledge"][0]["version"] == "1.0.0"
+
+
+@pytest.mark.parametrize(
+    "manifest_text",
+    [None, "{not json"],
+)
+def test_knowledge_without_manifest_does_not_fall_back(
+    tmp_path: Path, manifest_text: str | None
+) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    write_knowledge_dataset(service.knowledge_dir, KNOWLEDGE_NAME, version="1.0.0")
+    private = service.private_knowledge_dir / KNOWLEDGE_NAME
+    private.mkdir(parents=True)
+    if manifest_text is not None:
+        (private / "manifest.json").write_text(manifest_text, encoding="utf-8")
+    with pytest.raises(PackageError, match="manifest"):
+        service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize("name", ["../escape", "a/b", "a\\b", ".", ".."])
+def test_build_rejects_invalid_knowledge_names(tmp_path: Path, name: str) -> None:
+    service = make_service(tmp_path)
+    make_export_bundle(service.bundles_dir, knowledge=())
+    payload = recipe_payload(DEMO_SKILL)
+    payload["mcp_servers"] = ["demo"]
+    payload["knowledge"] = [name]
+    write_recipe(service.bundles_dir / DEMO_SKILL, payload)
+    with pytest.raises(PackageError):
+        service.build(service.resolve_recipe(DEMO_SKILL), [make_export_server()], "bundle-1")
+
+
+def test_manifest_max_sensitivity_uses_highest_knowledge_level(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, knowledge=("alpha", "beta"))
+    write_knowledge_dataset(recipe.root / "knowledge", "alpha", sensitivity="public")
+    write_knowledge_dataset(recipe.root / "knowledge", "beta", sensitivity="confidential")
+    build = service.build(recipe, servers, "bundle-1")
+    assert [entry["name"] for entry in build.manifest["knowledge"]] == ["alpha", "beta"]
+    assert build.manifest["max_sensitivity"] == "confidential"
+
+
+def test_manifest_defaults_max_sensitivity_to_public(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path, knowledge=())
+    build = service.build(recipe, servers, "bundle-1")
+    assert build.manifest["knowledge"] == []
+    assert build.manifest["max_sensitivity"] == "public"
+
+
+def test_builtin_package_builds_and_passes_packaged_checker(tmp_path: Path) -> None:
+    service = SkillPackagesService(exports_dir=tmp_path / "exports")
+    recipe = service.resolve_recipe("product-attribute-structuring")
+    server = make_export_server(
+        id="mcp-docling",
+        name="docling",
+        transport="stdio",
+        command="uvx",
+        args=["--from", "docling-mcp[local]==2.2.1", "docling-mcp-server", "--transport", "stdio"],
+        env={"DOCLING_MCP_CONVERSION_MODE": "local"},
+        source_url="https://github.com/docling-project/docling-mcp",
+        version="2.2.1",
+        license="MIT",
+        source_type="open-source",
+        health_check={
+            "description": "Convert a one-page fixture PDF and export its Markdown.",
+            "tool": "convert_document_into_docling_document",
+            "expected": "a document_key is returned, then Markdown is exported",
+        },
+    )
+    build = service.build(recipe, [server], "builtin-1")
+    with zipfile.ZipFile(build.zip_path) as archive:
+        names = archive.namelist()
+        provenance = json.loads(
+            archive.read("product-attribute-structuring/references/provenance.json")
+        )
+    assert len(names) > 20
+    assert not any("__pycache__" in name or name.endswith(".pyc") for name in names)
+    assert provenance["mcp"][0]["tools"] == [
+        "convert_document_into_docling_document",
+        "export_docling_document_to_markdown",
+    ]
+    assert provenance["knowledge"][0]["name"] == "amazon-us-eu-apparel"
+    assert build.manifest["package"] == "product-attribute-structuring"
+    assert build.manifest["max_sensitivity"] == "internal"
