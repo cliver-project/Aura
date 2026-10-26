@@ -31,7 +31,8 @@ frontend.
   dependency), `testing.py` (create/drop helpers for tests only).
 - `backend/src/aura/alembic/` — Alembic environment and the single migration
   chain (`versions/0001_initial.py`, `versions/0002_skill_pipelines.py`,
-  `versions/0003_pipeline_template_yaml.py`).
+  `versions/0003_pipeline_template_yaml.py`,
+  `versions/0004_export_bundles.py`).
   `backend/alembic.ini` is for authoring; `backend/src/aura/migrate.py` is the
   programmatic CLI.
 - `backend/src/aura/services/onboarding.py`, `backend/src/aura/api/onboarding.py`
@@ -54,12 +55,19 @@ frontend.
     Markdown files under `pipelines/`.
   - `skill_pipelines.py` — cliver-core `SkillPipeline` execution: workspace,
     MCP, per-step artifacts, budget, commit, cancellation.
+  - `skill_packages.py` — harness export recipes, deterministic package
+    assembly, packaged-checker and secret validation, and `export_bundles`
+    recording.
   - `llm_binding.py` — resolves `cliver_*` settings into a cliver-core
     `ModelBinding`; the only path to in-process model calls.
 - `backend/src/aura/api/pipeline_templates.py` — template list/get/create/update.
+- `backend/src/aura/api/exports.py` — export recipe listing, bundle history,
+  creation, and zip download.
 - `backend/src/aura/prompts/stages.py` — English stage prompts and deliverables.
 - `frontend/src/pages/` — Onboarding, Dashboard, Projects, Project detail,
-  Requirement detail, Agents, Skills, Pipelines, MCP, Runs, Settings.
+  Requirement detail, Agents, Skills, Pipelines, MCP, Runs, Exports, Settings.
+- `frontend/src/pages/ExportsPage.tsx` — harness recipe cards, export history,
+  checksum, and download on `/exports`.
 - `frontend/src/locales/en.json`, `zh.json` — UI translations.
 - `skills/` — built-in `SKILL.md` library. Skills installed by `npx skills`
   under `.claude/skills/` or `~/.claude/skills/` are discovered automatically,
@@ -68,6 +76,13 @@ frontend.
 - `pipelines/` — built-in `pipelines/<name>/PIPELINE.md` template seeds, parsed
   and seeded into the database as YAML at startup. The database is
   authoritative; editing a template in the UI does not rewrite the seed file.
+- `bundles/` — built-in harness export recipes (`bundles/<name>/recipe.json`)
+  with their skill, evals, and optional recipe-local knowledge. Owner-private
+  recipes live under `var/bundles/<name>/` and override a built-in recipe with
+  the same name.
+- `knowledge/` — shared knowledge datasets (`knowledge/<name>/`) copied into
+  harness packages. Owner-private datasets live under `var/knowledge/<name>/`
+  and take precedence over shared and recipe-local copies.
 - `docker-compose.yml` — PostgreSQL, Gitea, optional runner.
 - `infra/ragflow/` — RAGFlow v1.0.0-rc2 stack (Go backend, amd64 under
   emulation on macOS). `make rag-up` starts it; the onboarding wizard and
@@ -148,6 +163,28 @@ never modify the coding pipeline in `services/pipeline.py`.
 - Budgets are best effort: the budget is checked before each step, so the last
   step can overshoot. Cancellation marks the run, its stages, and agent runs
   cancelled.
+
+## Harness export contract
+
+The exported unit is a harness: a self-contained skill package an enterprise
+agent can run without Aura installed.
+
+- Recipes live under `bundles/<name>/` (built-in) and `var/bundles/<name>/`
+  (owner-private, overriding built-in) and declare the skill source, MCP
+  servers, knowledge datasets, evals, and target.
+- Knowledge datasets live under `knowledge/<name>/` (shared) and
+  `var/knowledge/<name>/` (owner-private); a recipe may also carry its own
+  `knowledge/` directory. Resolution is owner, then recipe-local, then shared.
+- An export copies the skill, selected MCP servers, knowledge, evals, contracts,
+  and provenance into a deterministic zip. It is statically validated by the
+  packaged `scripts/check_package.py` and the secret scan, then written to
+  `var/exports/<bundle-id>.zip` with a `.sha256` sidecar and recorded in
+  `export_bundles`.
+- Aura never executes the exported flow: export does not run the skill, call MCP
+  tools, or change the recipe or knowledge sources.
+- The built-in `product-attribute-structuring` harness pins Docling to local
+  conversion (`docling-mcp[local]==2.2.1`) and ships the
+  `amazon-us-eu-apparel` knowledge dataset and its eval examples.
 
 ## Development conventions
 

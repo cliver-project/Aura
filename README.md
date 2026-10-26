@@ -179,9 +179,9 @@ make migrate
 
 The chain starts with a baseline `0001_initial` that creates the schema as it
 existed at the reset, followed by incremental revisions for later changes
-(`0002_skill_pipelines`, `0003_pipeline_template_yaml`). Fresh databases apply
-them with `upgrade head`. Add a new migration for future changes instead of
-editing an applied revision.
+(`0002_skill_pipelines`, `0003_pipeline_template_yaml`, `0004_export_bundles`).
+Fresh databases apply them with `upgrade head`. Add a new migration for future
+changes instead of editing an applied revision.
 
 ## Ports
 
@@ -402,6 +402,32 @@ unit economics, and a final business report.
   RAGFlow's seeded MCP endpoint is SSE, so v1 skill pipelines do not receive
   RAGFlow knowledge; the server is skipped under `mcp: all` and rejected when
   named explicitly.
+
+## Harness exports
+
+The **Exports** page (`/exports`, labelled **Harnesses** in the UI) turns a
+skill into a **harness**: a self-contained, statically validated package that an
+enterprise agent can run without Aura installed.
+
+- **Locations.** Export recipes live under `bundles/<name>/` (built-in) and
+  `var/bundles/<name>/` (owner-private, overriding a built-in recipe with the
+  same name). Knowledge datasets live under `knowledge/<name>/` (shared) and
+  `var/knowledge/<name>/` (owner-private, taking precedence); a recipe may also
+  carry recipe-local knowledge under `<recipe>/knowledge/`.
+- **What an export contains.** One export copies `SKILL.md`, `mcp.json`,
+  scripts, references, contracts, knowledge, eval examples, and
+  `references/provenance.json` into a deterministic zip. The packaged
+  `scripts/check_package.py` and a secret scan validate the package statically.
+- **Storage.** Packages are written to `var/exports/<bundle-id>.zip` with a
+  `.sha256` sidecar; the export history keeps the checksum and manifest, and
+  the same inputs always produce the same checksum.
+- **Built-in harness.** `product-attribute-structuring` pins Docling to local
+  conversion (`docling-mcp[local]==2.2.1`) and uses the
+  `amazon-us-eu-apparel` knowledge dataset to structure supplier copy or OCR
+  text into Amazon apparel product records.
+- **Aura never executes the exported flow.** Export only reads recipe, skill,
+  and knowledge files, writes the package, and records history; it does not run
+  the skill or call MCP tools.
 
 ## Security posture
 
