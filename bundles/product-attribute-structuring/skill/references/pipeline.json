@@ -1,0 +1,119 @@
+{
+  "schema_version": "1.0",
+  "name": "product-attribute-structuring",
+  "target": {
+    "platform": "amazon",
+    "marketplaces": ["ATVPDKIKX0DER"],
+    "category_scope": ["apparel"]
+  },
+  "inputs": {
+    "product": {
+      "schema": "references/contracts/product-input.schema.json"
+    }
+  },
+  "capabilities": {
+    "document.extract_text": {
+      "server": "docling",
+      "tool": "convert_document_into_docling_document",
+      "then": "export_docling_document_to_markdown"
+    }
+  },
+  "steps": [
+    {
+      "id": "extract_text",
+      "executor": "tool",
+      "capability": "document.extract_text",
+      "input": {
+        "uri": "${inputs.product.source_uri}"
+      },
+      "output": {
+        "schema": "references/contracts/ocr-text.schema.json",
+        "on_invalid": "stop"
+      }
+    },
+    {
+      "id": "extract_attributes",
+      "executor": "agent",
+      "skill_step": "extract_attributes",
+      "input": {
+        "product_id": "${inputs.product.product_id}",
+        "text": "${steps.extract_text.output.data.text}",
+        "tables": "${steps.extract_text.output.data.tables}",
+        "marketplace": "${inputs.product.marketplace}"
+      },
+      "output": {
+        "schema": "references/contracts/product-attributes.schema.json",
+        "on_invalid": "retry_once_then_review"
+      }
+    },
+    {
+      "id": "normalize_units",
+      "executor": "script",
+      "script": "scripts/normalize_units.py",
+      "input": {
+        "attributes": "${steps.extract_attributes.output.data}",
+        "vocabulary": "references/knowledge/amazon-us-eu-apparel/vocabulary.json"
+      },
+      "output": {
+        "schema": "references/contracts/product-attributes.schema.json",
+        "on_invalid": "stop"
+      }
+    },
+    {
+      "id": "map_category",
+      "executor": "agent",
+      "skill_step": "map_category",
+      "input": {
+        "attributes": "${steps.normalize_units.output.data.attributes}",
+        "taxonomy": "references/knowledge/amazon-us-eu-apparel/taxonomy.json"
+      },
+      "output": {
+        "schema": "references/contracts/category-mapping.schema.json",
+        "on_invalid": "retry_once_then_review"
+      }
+    },
+    {
+      "id": "check_completeness",
+      "executor": "script",
+      "script": "scripts/check_completeness.py",
+      "input": {
+        "attributes": "${steps.normalize_units.output.data}",
+        "category": "${steps.map_category.output.data}",
+        "taxonomy": "references/knowledge/amazon-us-eu-apparel/taxonomy.json"
+      },
+      "output": {
+        "schema": "references/contracts/completeness-report.schema.json",
+        "on_invalid": "stop"
+      }
+    },
+    {
+      "id": "check_compliance",
+      "executor": "script",
+      "script": "scripts/rules.py",
+      "input": {
+        "attributes": "${steps.normalize_units.output.data}",
+        "category": "${steps.map_category.output.data}",
+        "rules": "references/knowledge/amazon-us-eu-apparel/rules"
+      },
+      "output": {
+        "schema": "references/contracts/compliance-report.schema.json",
+        "on_invalid": "stop"
+      }
+    },
+    {
+      "id": "compose_record",
+      "executor": "script",
+      "script": "scripts/compose_record.py",
+      "input": {
+        "attributes": "${steps.normalize_units.output.data}",
+        "category": "${steps.map_category.output.data}",
+        "completeness": "${steps.check_completeness.output.data}",
+        "compliance": "${steps.check_compliance.output.data}"
+      },
+      "output": {
+        "schema": "references/contracts/product-record.schema.json",
+        "on_invalid": "stop"
+      }
+    }
+  ]
+}

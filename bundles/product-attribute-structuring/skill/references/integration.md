@@ -1,0 +1,136 @@
+# Enterprise integration
+
+This package is a self-contained harness for Amazon US apparel product
+attribute structuring. A harness is the unit an enterprise deploys: the skill
+instructions and Agent Skills layout, the MCP capability map, the canonical
+knowledge datasets, the deterministic scripts, the JSON Schema contracts, and
+this harness's own golden cases. It is a manifest, not a service: the runtime
+owns the loop, model choice, retries, budgets, and review UI, and loads the
+parts below by path.
+
+The package is immutable. Never edit a packaged file in place; publish a new
+harness version instead.
+
+## Enterprise consumption sequence
+
+1. **Load the skill directory.** Register the package root in the enterprise
+   skill registry so the loader reads `SKILL.md` and exposes `scripts/`,
+   `references/`, and `assets/` by relative path.
+2. **Read `mcp.json` and start the servers.** Resolve every `${ENV_VAR}`
+   placeholder from the runtime environment, start or connect to each
+   `mcpServers` entry, and run the health check recorded in
+   `references/provenance.json`. An unresolved placeholder is a hard error;
+   never write resolved values back into the package.
+3. **Read `references/pipeline.json`.** Use its `inputs`, `target`, and
+   `capabilities` map. Steps name the logical capability
+   `document.extract_text`, not a concrete tool, so the runtime binds the
+   capability through the map.
+4. **Execute each step in order.** Invoke the declared executor (`tool`,
+   `agent`, or `script`), validate its output against the step's
+   `output.schema`, and enforce `on_invalid` and `review_gate` before the next
+   step. `needs_review` stops the automatic path and routes to a human.
+5. **Run the packaged scripts.** The deterministic commands below read the
+   resolved inputs and write one step-result envelope each. Scripts exit
+   non-zero on invalid input and never write partial success; treat a
+   non-zero exit as a failed step.
+6. **Load taxonomy, vocabulary, and rules only when a step needs them.** Keep
+   progressive disclosure: `map_category` and `check_completeness` read the
+   taxonomy, `normalize_units` reads the vocabulary, and `check_compliance`
+   reads the rules.
+7. **Persist every validated output, artifact URI, hash, and rights record
+   for audit.** Store the step-result envelopes, the final product record,
+   and the resolved harness version together so a reviewer can replay the
+   run.
+8. **Run the golden cases and compare them with the expected constraints.**
+   Validate `references/examples/<case>/expected.*.json` against the step
+   contracts, then compare the final record's category, missing-required
+   list, compliance status, and review flag with the expected values.
+
+If the runtime cannot run stdio servers or packaged scripts, it can use the
+contracts, knowledge, and rules directly and substitute its own OCR endpoint.
+The pipeline shape and contracts stay the same.
+
+## Tool subset
+
+The harness's declared surface is the `capabilities` map in
+`references/pipeline.json` plus the packaged scripts under `scripts/`. Its
+effective tools are the intersection of the host policy and that declaration:
+a harness can only narrow the host's tools, never broaden them. A host that
+forbids write tools still runs this harness, because every step needs only
+read access to inputs and knowledge plus writing its own step output. A
+declared tool that the host cannot grant fails the run; the runtime must not
+substitute a broader tool or silently drop a capability.
+
+## Concurrent runs
+
+The package is immutable and read-only at run time. Every run gets its own
+workspace and output namespace keyed by a run id; no step writes to a shared
+package path or to another run's directory. Knowledge datasets are namespaced
+per harness, while master data (shared reference tables and catalogs) is
+read-only and shared. Multiple users may run the same harness concurrently
+without collisions, because nothing in the package is mutable state.
+
+## Self-check and evals
+
+`python scripts/check_package.py --root .` is the static self-check: it
+verifies the manifest files, front matter, contracts, pipeline references,
+capability references, and required files before any run. The harness carries
+its own golden cases under `references/examples/` and never shares an eval set
+with another harness; each harness version owns its cases and expected
+constraints. Record eval results per harness version so a contract or
+knowledge change is traceable to the run that proved it.
+
+## MCP configuration and `${ENV_VAR}` resolution
+
+`mcp.json` is the only runtime MCP configuration. It uses the common
+`mcpServers` mapping, and `type` is `stdio` or `streamable-http` (never SSE).
+Every secret-bearing `env` or `headers` value is a `${ENV_VAR}` placeholder;
+the runtime resolves it from its own environment or secret store at launch.
+Non-secret literals such as `DOCLING_MCP_CONVERSION_MODE=local` are allowed.
+Never commit, log, or return resolved values.
+
+`references/provenance.json` records each server's source URL, pinned
+version, license, transport, exposed tools, and health check, plus the
+package, skill, knowledge, and contract versions and hashes. Read it before
+starting servers; it is the audit record, not runtime configuration.
+
+## Deterministic script commands
+
+Run scripts from the package root with Python 3.10+; they use the standard
+library only.
+
+```sh
+python scripts/normalize_source.py --input <source-or-extraction.json> --source-name <source.txt> --source-kind text|image|pdf --output <extract_text.result.json>
+python scripts/normalize_units.py --input <extract_attributes.result.json> --vocabulary references/knowledge/amazon-us-eu-apparel/vocabulary.json --output <normalize_units.result.json>
+python scripts/check_completeness.py --input <normalize_units.result.json> --category <map_category.result.json> --taxonomy references/knowledge/amazon-us-eu-apparel/taxonomy.json --output <check_completeness.result.json>
+python scripts/rules.py --input <normalize_units.result.json> --category <map_category.result.json> --rules references/knowledge/amazon-us-eu-apparel/rules --output <check_compliance.result.json>
+python scripts/compose_record.py --attributes <normalize_units.result.json> --category <map_category.result.json> --completeness <check_completeness.result.json> --compliance <check_compliance.result.json> --output <compose_record.result.json>
+python scripts/validate.py --schema <contract> --input <step-result.json>
+python scripts/check_package.py --root .
+```
+
+`normalize_source.py` is a helper for `extract_text`, not an eighth pipeline
+step. Each script accepts either a full step-result envelope or the unwrapped
+data object its pipeline input names, writes exactly one envelope to
+`--output`, and exits 1 with a structured error on invalid input.
+
+## Step policies: `on_invalid` and `review_gate`
+
+`output.on_invalid` is mandatory on every step: `stop`, `retry_once`,
+`retry_once_then_review`, or `review`. The runtime retries the same step with
+the same resolved inputs and validates again; it never repairs the output by
+hand. `review_gate: true` requires human approval before the next step even
+when the output is schema-valid. `needs_review` routes to a human and is not
+success. No free-text step exists: every step output has a contract.
+
+## Replacing Docling
+
+Docling is the Phase 1 default for `document.extract_text`, pinned at version
+2.2.1 with `convert_document_into_docling_document` and
+`export_docling_document_to_markdown`. An enterprise may replace Docling with
+another OCR endpoint, local or external, by changing the `mcpServers` entry
+in `mcp.json` and the `server`, `tool`, and optional `then` fields of the
+`document.extract_text` capability map. The workflow, contracts, and scripts
+do not change, because steps name the capability, not the tool. Update
+`references/provenance.json` with the replacement's source, version, license,
+transport, tools, and health check.

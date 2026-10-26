@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "marketplace": "ATVPDKIKX0DER",
+  "product_types": {
+    "SHIRT": {
+      "system": "US",
+      "size_classes": ["Alpha"],
+      "sizes": ["XS", "S", "M", "L", "XL", "XXL"]
+    },
+    "DRESS": {
+      "system": "US",
+      "size_classes": ["Alpha", "Numeric"],
+      "sizes": ["XS", "S", "M", "L", "XL", "0", "2", "4", "6", "8", "10", "12", "14", "16"]
+    }
+  }
+}

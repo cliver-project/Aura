@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "product_id": "",
+  "marketplace": "ATVPDKIKX0DER",
+  "category": {
+    "product_type": null,
+    "path": [],
+    "confidence": null
+  },
+  "attributes": {},
+  "missing_required": [],
+  "compliance": {
+    "status": null,
+    "findings": []
+  },
+  "review_required": true
+}

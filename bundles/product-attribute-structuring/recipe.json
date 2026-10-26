@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "name": "product-attribute-structuring",
+  "version": "0.1.0",
+  "description": "Structure messy supplier copy or OCR text into an evidence-backed Amazon US apparel product record.",
+  "skill_source": "skill",
+  "skill_metadata": {
+    "version": "0.1.0",
+    "license": "proprietary",
+    "source": "owner"
+  },
+  "mcp_servers": ["docling"],
+  "knowledge": ["amazon-us-eu-apparel"],
+  "evals": "evals",
+  "target": {
+    "platform": "amazon",
+    "marketplaces": ["ATVPDKIKX0DER"],
+    "category_scope": ["apparel"]
+  }
+}
