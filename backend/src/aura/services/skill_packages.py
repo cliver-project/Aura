@@ -65,7 +65,9 @@ PROVENANCE_RELATIVE = "references/provenance.json"
 # Secret scanning
 TOKEN_PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 BRACE_PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
-AUTHORIZATION_BEARER = re.compile(r"(?i)\bauthorization\b\s*[:=]\s*bearer\s+(\S+)")
+AUTHORIZATION_BEARER = re.compile(
+    r"(?i)\bauthorization\b[\"']?\s*[:=]\s*[\"']?\s*bearer\s+([^\s\"']+)"
+)
 PRIVATE_KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 URL_PATTERN = re.compile(r"https?://\S+")
 ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9_+.~=$-]{16,}")
@@ -96,7 +98,8 @@ SECRET_ASSIGNMENT_PATTERNS = (
     ),
     re.compile(
         r"[\"']([^\"'\n]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTH)[^\"'\n]*)[\"']"
-        r"[ \t]*:[ \t]*[\"']([^\"'\n]*)[\"']"
+        r"[ \t]*:[ \t]*[\"']([^\"'\n]*)[\"']",
+        re.IGNORECASE,
     ),
     re.compile(
         r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|AUTH)[A-Z0-9_]*)"

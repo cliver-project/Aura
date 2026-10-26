@@ -24,6 +24,7 @@ from aura.services.skill_packages import (
     Recipe,
     RecipeError,
     SkillPackagesService,
+    _scan_text,
 )
 
 
@@ -975,6 +976,43 @@ def test_build_rejects_literal_bearer_value(tmp_path: Path) -> None:
         "Authorization: Bearer abc123def456ghi789\n", encoding="utf-8"
     )
     with pytest.raises(PackageError, match="Bearer"):
+        service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"Authorization": "Bearer abc123def456"',
+        'Authorization: "Bearer abc123def456"',
+    ],
+)
+def test_scan_text_flags_quoted_bearer_value(text: str) -> None:
+    assert any("Bearer" in finding for finding in _scan_text(text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"api_key": "hunter2"',
+        '"access_token": "s3cr3t-value"',
+        '"db_password": "hunter2"',
+    ],
+)
+def test_scan_text_flags_lowercase_quoted_secret_assignment(text: str) -> None:
+    assert any("secret-like assignment" in finding for finding in _scan_text(text))
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        '"api_key": "hunter2"\n',
+        '"Authorization": "Bearer abc123def456"\n',
+    ],
+)
+def test_build_rejects_quoted_secret_forms(tmp_path: Path, notes: str) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_text(notes, encoding="utf-8")
+    with pytest.raises(PackageError, match="secret scan failed"):
         service.build(recipe, servers, "bundle-1")
 
 
