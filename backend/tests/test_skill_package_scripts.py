@@ -806,7 +806,12 @@ def make_package(
     (root / "references/integration.md").write_text(
         "# Integration\n\nRead mcp.json and pipeline.json.\n", encoding="utf-8"
     )
-    for name in ("validate.py", "check_package.py", "compose_record.py"):
+    for name in (
+        "validate.py",
+        "check_package.py",
+        "package_lib.py",
+        "compose_record.py",
+    ):
         (root / "scripts" / name).write_text(SCRIPT_PLACEHOLDER, encoding="utf-8")
     write_json(root / "references/knowledge/demo-knowledge/manifest.json", demo_knowledge_manifest())
     write_json(
@@ -848,6 +853,21 @@ def test_check_package_rejects_invalid_expected_example(tmp_path: Path) -> None:
     result = run_check(package)
     assert result.returncode == 1
     assert "expected.compose_record.json" in result.stdout
+
+
+def test_check_package_rejects_null_expected_example(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "references/examples/case/expected.compose_record.json").write_text(
+        "null", encoding="utf-8"
+    )
+    result = run_check(package)
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["valid"] is False
+    assert any(
+        "expected.compose_record.json" in error and "JSON object" in error
+        for error in report["errors"]
+    )
 
 
 def test_check_package_reports_counts_and_no_warnings(tmp_path: Path) -> None:
@@ -906,6 +926,18 @@ def test_check_package_rejects_sse_server(tmp_path: Path) -> None:
     result = run_check(package)
     assert result.returncode == 1
     assert "SSE" in result.stdout
+
+
+def test_check_package_rejects_null_mcp_json(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "mcp.json").write_text("null", encoding="utf-8")
+    result = run_check(package)
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["valid"] is False
+    assert any(
+        "mcp.json" in error and "JSON object" in error for error in report["errors"]
+    )
 
 
 def test_check_package_rejects_unknown_mcp_entry_key(tmp_path: Path) -> None:
@@ -1001,6 +1033,36 @@ def test_check_package_rejects_contract_url_ref(tmp_path: Path) -> None:
     assert "package-relative" in result.stdout
 
 
+def test_check_package_reports_unresolvable_ref_in_expected_data_schema(
+    tmp_path: Path,
+) -> None:
+    package = make_package(tmp_path)
+    schema = package_json(package, "references/contracts/compose-record.schema.json")
+    schema["properties"]["product_id"]["$ref"] = "https://example.test/other.schema.json"
+    write_json(package / "references/contracts/compose-record.schema.json", schema)
+    result = run_check(package)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert report["valid"] is False
+    assert "errors" in report
+    assert any("External $ref" in error for error in report["errors"])
+
+
+def test_check_package_reports_unresolvable_ref_in_input_product_schema(
+    tmp_path: Path,
+) -> None:
+    package = make_package(tmp_path)
+    schema = package_json(package, "references/contracts/product-input.schema.json")
+    schema["properties"]["product_id"]["$ref"] = "https://example.test/other.schema.json"
+    write_json(package / "references/contracts/product-input.schema.json", schema)
+    result = run_check(package)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert report["valid"] is False
+    assert "errors" in report
+    assert any("External $ref" in error for error in report["errors"])
+
+
 def test_check_package_rejects_step_id_absent_from_skill_md(tmp_path: Path) -> None:
     package = make_package(tmp_path)
     (package / "SKILL.md").write_text(
@@ -1018,6 +1080,16 @@ def test_check_package_rejects_missing_required_file(tmp_path: Path) -> None:
     result = run_check(package)
     assert result.returncode == 1
     assert "integration.md" in result.stdout
+
+
+def test_check_package_rejects_missing_package_lib_script(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "scripts/package_lib.py").unlink()
+    result = run_check(package)
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["valid"] is False
+    assert any("scripts/package_lib.py" in error for error in report["errors"])
 
 
 def test_check_package_rejects_knowledge_manifest_name_mismatch(tmp_path: Path) -> None:

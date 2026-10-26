@@ -48,6 +48,9 @@ SECRET_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH")
 PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 REFERENCE = re.compile(r"\$\{([^}]+)\}")
 PACKAGE_PATH_PREFIXES = ("references/", "scripts/", "assets/")
+# A parsed JSON ``null`` is a valid document, so parse failures need their own
+# marker that callers cannot confuse with a successfully read value.
+_UNREADABLE = object()
 REQUIRED_FILES = (
     "SKILL.md",
     "mcp.json",
@@ -57,6 +60,7 @@ REQUIRED_FILES = (
     "references/contracts/step-result.schema.json",
     "scripts/validate.py",
     "scripts/check_package.py",
+    "scripts/package_lib.py",
 )
 
 
@@ -134,12 +138,22 @@ class PackageChecker:
     def relative(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix()
 
-    def read_json(self, path: Path) -> Any | None:
+    def read_json(self, path: Path) -> Any:
         try:
             return load_json(path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             self.error(f"{self.relative(path)}: cannot read JSON: {exc}")
+            return _UNREADABLE
+
+    def read_object(self, path: Path) -> dict[str, Any] | None:
+        """Read a required JSON document that must parse to an object."""
+        data = self.read_json(path)
+        if data is _UNREADABLE:
             return None
+        if not isinstance(data, dict):
+            self.error(f"{self.relative(path)} must be a JSON object")
+            return None
+        return data
 
     def resolve_resource(self, value: str, context: str) -> Path | None:
         """Resolve a package-relative path, rejecting absolute and escaping paths."""
@@ -222,11 +236,8 @@ class PackageChecker:
         path = self.root / "mcp.json"
         if not path.is_file():
             return
-        data = self.read_json(path)
+        data = self.read_object(path)
         if data is None:
-            return
-        if not isinstance(data, dict):
-            self.error("mcp.json must be a JSON object")
             return
         for key in sorted(set(data) - {"mcpServers"}):
             self.error(f"mcp.json has unsupported top-level key '{key}'")
@@ -285,11 +296,8 @@ class PackageChecker:
         path = self.root / "references/pipeline.json"
         if not path.is_file():
             return
-        data = self.read_json(path)
+        data = self.read_object(path)
         if data is None:
-            return
-        if not isinstance(data, dict):
-            self.error("references/pipeline.json must be a JSON object")
             return
         self.pipeline = data
         if not _is_non_empty_string(data.get("schema_version")):
@@ -504,11 +512,8 @@ class PackageChecker:
                 )
                 continue
             relative = self.relative(manifest)
-            data = self.read_json(manifest)
+            data = self.read_object(manifest)
             if data is None:
-                continue
-            if not isinstance(data, dict):
-                self.error(f"{relative} must be a JSON object")
                 continue
             if not _is_non_empty_string(data.get("schema_version")):
                 self.error(f"{relative}: missing 'schema_version'")
@@ -530,11 +535,8 @@ class PackageChecker:
         path = self.root / "references/provenance.json"
         if not path.is_file():
             return
-        data = self.read_json(path)
+        data = self.read_object(path)
         if data is None:
-            return
-        if not isinstance(data, dict):
-            self.error("references/provenance.json must be a JSON object")
             return
         if not _is_non_empty_string(data.get("schema_version")):
             self.error("references/provenance.json is missing 'schema_version'")
@@ -575,11 +577,8 @@ class PackageChecker:
             return
         for path in sorted(contracts_dir.glob("*.schema.json")):
             relative = self.relative(path)
-            data = self.read_json(path)
+            data = self.read_object(path)
             if data is None:
-                continue
-            if not isinstance(data, dict):
-                self.error(f"{relative} must be a JSON object")
                 continue
             for key in CONTRACT_KEYS:
                 if not _is_non_empty_string(data.get(key)):
@@ -646,10 +645,10 @@ class PackageChecker:
         if not input_path.is_file():
             self.error(f"{relative_case}/input.json is missing")
         else:
-            data = self.read_json(input_path)
-            if data is not None and product_schema is not None:
-                self.validate_json(input_path, data, product_schema, "input")
-            if isinstance(data, dict):
+            data = self.read_object(input_path)
+            if data is not None:
+                if product_schema is not None:
+                    self.validate_json(input_path, data, product_schema, "input")
                 self.check_source_uri(input_path, data)
         for expected in sorted(case.glob("expected.*.json")):
             self.check_expected_file(expected)
@@ -682,7 +681,7 @@ class PackageChecker:
             self.error(
                 f"{relative}: step '{step_id}' is not defined in references/pipeline.json"
             )
-        data = self.read_json(path)
+        data = self.read_object(path)
         if data is None:
             return
         envelope_path = self.root / "references/contracts/step-result.schema.json"
@@ -692,12 +691,17 @@ class PackageChecker:
             except SchemaError:
                 envelope_schema = None
             if envelope_schema is not None:
-                for error in validate_instance(data, envelope_schema, envelope_path):
-                    self.error(
-                        f"{relative}: envelope {error['path']}: {error['message']}"
+                try:
+                    envelope_errors = validate_instance(
+                        data, envelope_schema, envelope_path
                     )
-        if not isinstance(data, dict):
-            return
+                except SchemaError as exc:
+                    self.error(f"{relative}: envelope schema: {exc}")
+                else:
+                    for error in envelope_errors:
+                        self.error(
+                            f"{relative}: envelope {error['path']}: {error['message']}"
+                        )
         if data.get("step") != step_id:
             self.error(f"{relative}: step must be '{step_id}' (got '{data.get('step')}')")
         step_schema = self.step_schemas.get(step_id)
@@ -706,8 +710,13 @@ class PackageChecker:
                 schema = load_schema(step_schema)
             except SchemaError:
                 return
-            for error in validate_instance(data["data"], schema, step_schema):
-                self.error(f"{relative}: data {error['path']}: {error['message']}")
+            try:
+                data_errors = validate_instance(data["data"], schema, step_schema)
+            except SchemaError as exc:
+                self.error(f"{relative}: data schema: {exc}")
+            else:
+                for error in data_errors:
+                    self.error(f"{relative}: data {error['path']}: {error['message']}")
 
     def validate_json(
         self, path: Path, instance: Any, schema_path: Path, label: str
@@ -716,7 +725,12 @@ class PackageChecker:
             schema = load_schema(schema_path)
         except SchemaError:
             return
-        for error in validate_instance(instance, schema, schema_path):
+        try:
+            errors = validate_instance(instance, schema, schema_path)
+        except SchemaError as exc:
+            self.error(f"{self.relative(path)} ({label}) schema error: {exc}")
+            return
+        for error in errors:
             self.error(
                 f"{self.relative(path)} ({label}): {error['path']}: {error['message']}"
             )
