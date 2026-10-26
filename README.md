@@ -43,9 +43,11 @@ pricing** (USD per 1M tokens); configured prices override the cost reported by
 Claude Code. The requirement page shows the total cost and tokens for the
 pipeline run, plus per-stage costs.
 
-The stage order is fixed. You can run a single stage from the requirement page,
-cancel a running pipeline, or cancel an individual agent run from **Runs**.
-Pause/resume and fully custom pipeline definitions are not implemented yet.
+The stage order is fixed for the coding pipeline. You can run a single stage
+from the requirement page, cancel a running pipeline, or cancel an individual
+agent run from **Runs**. A requirement can instead run a skill pipeline
+template that produces a report without code; see **Pipeline templates**.
+Pause/resume is not implemented.
 
 ## Architecture
 
@@ -64,7 +66,7 @@ FastAPI (Python 3.12)
 Docker Compose
   |-- PostgreSQL 16 (pgvector image)
   |-- Gitea
-  |-- optional: Gitea Actions runner (profile "actions")
+  |-- Gitea Actions runner (profile "actions", started by make up)
   |-- RAGFlow v1.0.0-rc2 (Elasticsearch, MySQL, MinIO, Kvrocks, NATS, ClickHouse)
 ```
 
@@ -83,10 +85,17 @@ gitignored: they are local working documents, not part of the product history.
 
 ```sh
 make bootstrap   # generate .env, start PostgreSQL + Gitea, create admin + token
-make up          # start backend and frontend in the background
+make up          # start backend, frontend, and the Gitea Actions runner
 ```
 
-Open <http://127.0.0.1:5173>.
+Open <http://127.0.0.1:5273>.
+
+Aura adds `AURA_PORT_OFFSET` (default `100`) to every host-published port, so
+it can run alongside other local stacks that already use 8000, 8080, 5173, and
+similar ports. Run `make ports` to print the effective ports. Set
+`AURA_PORT_OFFSET=200` in `.env` (or the shell) to shift them again; local URLs
+stored in the database follow the offset at read time, so no migration is
+needed. Container-internal ports never change.
 
 ## First-run onboarding
 
@@ -129,11 +138,12 @@ Useful commands:
 
 | Command | Purpose |
 | --- | --- |
-| `make up` | Bootstrap and start everything in the background |
+| `make up` | Bootstrap and start everything, including the Actions runner, in the background |
 | `make down` | Stop backend and frontend (containers keep running) |
 | `make containers-down` | Stop all Aura/RAGFlow containers (volumes persist) |
 | `make status` | Show process and container status |
-| `make db-admin` | Start the pgweb database browser (http://127.0.0.1:8081) |
+| `make ports` | Print every effective host port (base + offset) |
+| `make db-admin` | Start the pgweb database browser (default http://127.0.0.1:8181) |
 | `make purge-volumes` | Delete all Aura/RAGFlow named volumes (prompts; irreversible) |
 | `make migrate` | Apply database migrations |
 | `make backend` | Apply migrations, then run the backend with reload |
@@ -143,7 +153,7 @@ Useful commands:
 | `make rag-up` | Start the RAGFlow v1.0.0-rc2 knowledge base |
 | `make rag-down` | Stop RAGFlow (volumes persist) |
 | `make rag-logs` | Follow the RAGFlow server logs |
-| `make actions-up` | Start the optional Gitea Actions runner |
+| `make actions-up` | Start/restart the Gitea Actions runner (also started by `make up`) |
 
 ## Database migrations
 
@@ -167,35 +177,47 @@ uv run alembic -c alembic.ini revision --autogenerate -m "describe the change"
 make migrate
 ```
 
-The migration chain is a single `0001_initial` that creates the complete
-current schema. Fresh databases apply it with `upgrade head`. The local
-development database was reset, so the incremental migrations were collapsed
-into this file. Add a new migration for future schema changes instead of
-editing `0001_initial` once it has been applied elsewhere.
+The chain starts with a baseline `0001_initial` that creates the schema as it
+existed at the reset, followed by incremental revisions for later changes
+(`0002_skill_pipelines`, `0003_pipeline_template_yaml`). Fresh databases apply
+them with `upgrade head`. Add a new migration for future changes instead of
+editing an applied revision.
 
 ## Ports
 
-| Service | Address |
-| --- | --- |
-| Web UI | <http://127.0.0.1:5173> |
-| Backend | <http://127.0.0.1:8000> (OpenAPI at `/docs`) |
-| Gitea | <http://127.0.0.1:3000> |
-| Gitea SSH | `ssh://git@127.0.0.1:2222` |
-| PostgreSQL | `127.0.0.1:5433` |
-| Database browser (pgweb) | <http://127.0.0.1:8081> |
-| RAGFlow UI | <http://127.0.0.1:8080> |
-| RAGFlow API | <http://127.0.0.1:9380> |
-| RAGFlow admin | <http://127.0.0.1:9381> |
-| RAGFlow MySQL | `127.0.0.1:3307` |
-| RAGFlow Elasticsearch | `127.0.0.1:1200` |
-| RAGFlow MinIO | `127.0.0.1:9000` (console 9001) |
+Every host-published port is its classic base plus `AURA_PORT_OFFSET`
+(default `100`). `make ports` prints the effective values, and
+`scripts/ports.sh` is the single source of truth for shell scripts and make
+targets. Only host mappings move; container-internal ports such as Gitea's
+`gitea:3000` or RAGFlow's `es01:1200` stay fixed.
+
+| Service | Base | Default (offset 100) |
+| --- | --- | --- |
+| Web UI | 5173 | <http://127.0.0.1:5273> |
+| Backend | 8000 | <http://127.0.0.1:8100> (OpenAPI at `/docs`) |
+| Gitea | 3000 | <http://127.0.0.1:3100> |
+| Gitea SSH | 2222 | `ssh://git@127.0.0.1:2322` |
+| PostgreSQL | 5433 | `127.0.0.1:5533` |
+| Database browser (pgweb) | 8081 | <http://127.0.0.1:8181> |
+| RAGFlow UI | 8080 | <http://127.0.0.1:8180> |
+| RAGFlow API | 9380 | <http://127.0.0.1:9480> |
+| RAGFlow admin | 9381 | <http://127.0.0.1:9481> |
+| RAGFlow MCP (SSE) | 9382 | <http://127.0.0.1:9482/sse> |
+| RAGFlow MySQL | 3307 | `127.0.0.1:3407` |
+| RAGFlow Elasticsearch | 1200 | `127.0.0.1:1300` |
+| RAGFlow MinIO | 9000 | `127.0.0.1:9100` (console 9101) |
+
+Use the make targets (or `scripts/compose.sh aura|ragflow`) rather than calling
+`docker compose` directly so the Docker stacks and the application agree on the
+offset. After changing `AURA_PORT_OFFSET`, run `make up` (or `make bootstrap`)
+so Docker recreates the containers with the new host mappings.
 
 ## Named volumes and destructive reset
 
 Persistent data lives in named Docker volumes:
 
 - Aura: PostgreSQL (`aura_aura_pg_data`), Gitea (`aura_aura_gitea_data`), and
-  the optional Actions runner (`aura_aura_runner_data`).
+  the Actions runner (`aura_aura_runner_data`).
 - RAGFlow: MySQL, MinIO, Elasticsearch, ClickHouse, Kvrocks, NATS, and the
   optional profile databases, plus `ragflow_logs`.
 
@@ -212,9 +234,9 @@ runs, `make up` recreates empty services and onboarding starts from scratch.
 
 ## Database browser
 
-`docker compose up -d` starts `db-admin`, the open-source
+`make db-admin` starts `db-admin`, the open-source
 [pgweb](https://github.com/sosedoff/pgweb) PostgreSQL browser, at
-<http://127.0.0.1:8081>. It connects to the `aura` database automatically and
+<http://127.0.0.1:8181>. It connects to the `aura` database automatically and
 supports table listing, row inspection, and SQL queries. The sidebar
 **Database** link and **Settings → Database browser** open it in a new tab.
 
@@ -258,25 +280,33 @@ Important keys:
 
 | Key | Meaning |
 | --- | --- |
-| `AURA_GITEA_URL` | Gitea base URL (default `http://localhost:3000`) |
+| `AURA_PORT_OFFSET` | Added to every host-published port (default `100`; see [Ports](#ports)) |
+| `AURA_GITEA_URL` | Gitea base URL (default `http://localhost:3000` + offset) |
 | `AURA_GITEA_TOKEN` | API token generated by bootstrap |
-| `AURA_DATABASE_URL` | Async PostgreSQL URL (host port 5433) |
+| `AURA_DATABASE_URL` | Async PostgreSQL URL (host port 5433 + offset) |
 | `AURA_CLAUDE_BIN` / `claude_bin` | Claude Code executable |
 | `AURA_DEFAULT_MODEL` / `default_model` | Optional model override for all agents |
 | `AURA_PERMISSION_MODE` | Claude Code permission mode |
 | `AURA_MAX_CONCURRENT_RUNS` | Parallel agent process limit (default 3) |
 | `AURA_MAX_BUDGET_USD` | Per-run budget cap |
 | `AURA_WORKSPACE_DIR` | Per-run clone root (`var/workspaces`) |
-| `AURA_DATABASE_ADMIN_URL` / `database_admin_url` | pgweb URL shown in the sidebar (default `http://127.0.0.1:8081`) |
+| `AURA_DATABASE_ADMIN_URL` / `database_admin_url` | pgweb URL shown in the sidebar (default `http://127.0.0.1:8081` + offset) |
 | `AURA_GITEA_LANGUAGE` | Initial Gitea UI language (`en-US`, `zh-CN`, `zh-TW`; default `en-US`) |
 | `AURA_RAGFLOW_LANGUAGE` | Initial RAGFlow UI language (`en`, `zh-Hans`, `zh-Hant`; default `en`) |
-| `AURA_RAGFLOW_URL` | RAGFlow API URL (default `http://127.0.0.1:9380`) |
+| `AURA_RAGFLOW_URL` | RAGFlow API URL (default `http://127.0.0.1:9380` + offset) |
 | `AURA_RAGFLOW_API_KEY` | RAGFlow API key, stored in the database after onboarding |
 | `AURA_RAGFLOW_ACCOUNT_EMAIL` / `AURA_RAGFLOW_ACCOUNT_PASSWORD` | Single tenant account used to create the API key (email defaults to the local Git email; password defaults to `AURA_GITEA_PASSWORD`) |
-| `AURA_RAGFLOW_MCP_URL` | RAGFlow standalone MCP SSE endpoint (default `http://127.0.0.1:9382/sse`) |
+| `AURA_RAGFLOW_MCP_URL` | RAGFlow standalone MCP SSE endpoint (default `http://127.0.0.1:9382/sse` + offset) |
 | `AURA_ANTHROPIC_BASE_URL` / `AURA_ANTHROPIC_AUTH_TOKEN` | Optional Claude Code provider endpoint and token |
 | `AURA_ANTHROPIC_MODEL` / `AURA_ANTHROPIC_DEFAULT_*_MODEL` | Optional provider model aliases |
 | `AURA_CLAUDE_CODE_SUBAGENT_MODEL` / `AURA_CLAUDE_CODE_EFFORT_LEVEL` | Optional Claude Code runtime tuning |
+
+Local URL values may keep their classic ports in `.env` or in the database.
+Aura rewrites any URL whose host is `127.0.0.1`, `localhost`, or `::1` onto the
+offset port when it reads the setting, so changing `AURA_PORT_OFFSET` never
+requires editing stored URLs. Remote URLs are left untouched. Because the
+environment and database layers are both rebased, a value saved during
+onboarding also follows the offset.
 
 ## Skills and MCP
 
@@ -305,9 +335,9 @@ Important keys:
   `ragflow_api_key`, and `ragflow_account_email` in the database, and the
   Knowledge page lists datasets. Settings also expose `ragflow_mcp_url`.
   RAGFlow v1.0.0-rc2 is a Go backend; on macOS it runs under Docker's amd64
-  emulation. The RAGFlow UI is at <http://127.0.0.1:8080>; the API is at
-  <http://127.0.0.1:9380>; the standalone MCP SSE endpoint is at
-  <http://127.0.0.1:9382/sse>.
+  emulation. With the default offset the RAGFlow UI is at
+  <http://127.0.0.1:8180>, the API at <http://127.0.0.1:9480>, and the
+  standalone MCP SSE endpoint at <http://127.0.0.1:9482/sse>.
 - **Knowledge retrieval** is agent-driven. The built-in `knowledge-base` skill
   and stage prompts tell refine/spec/challenge agents to call
   `ragflow_retrieval`; projects can bind specific datasets, and an empty binding
@@ -316,6 +346,62 @@ Important keys:
   can be overridden per agent with `KEY=VALUE` lines on the agent profile. This
   lets a local DeepSeek/Anthropic-compatible endpoint drive Claude Code without
   changing the shell environment.
+
+## Pipeline templates
+
+Not every requirement needs code. A **pipeline template** runs an ordered list
+of skills with cliver-core inside the Aura backend and produces a report — no
+branch, pull request, or merge. The seeded `idea-report` template turns a
+business idea into `docs/reports/<REQ>/*.md`: market analysis, competitor scan,
+unit economics, and a final business report.
+
+- **Authoring format.** Templates are edited with a form on the Pipelines page
+  and stored as canonical YAML in the `pipeline_templates` table. A template
+  declares `name`, `runner: cliver`, `tools`, `mcp`, `commit`,
+  `result_status`, optional `notes`, and an ordered `steps` list. Each step
+  names a skill and a deliverable path template. Built-in seed files remain
+  Markdown in `pipelines/<name>/PIPELINE.md`; Aura converts them to YAML when
+  seeding.
+- **Storage and seeding.** Templates are stored in the `pipeline_templates`
+  table. On startup, Aura seeds any `pipelines/*/PIPELINE.md` whose name is not
+  yet in the database; built-in rows are editable in the UI afterwards. Editing
+  a row does not rewrite the Markdown seed. The `0003` data migration converts
+  pre-existing Markdown rows to YAML.
+- **UI.** The **Pipelines** page lists every template with its source, steps,
+  tools, MCP scope, and validation errors. Create and edit use a form builder:
+  metadata fields with dropdowns for runner, tools, MCP scope, and result
+  status, plus a step editor whose skill field lists enabled skills. Delete,
+  rename, reset, and version history are not implemented. **Skills remain
+  filesystem-backed**; manage skills with `npx skills` or the built-in
+  `skills/` directory.
+- **Running.** On a requirement page choose a template in the selector next to
+  **Run full pipeline**, or leave it on **Coding pipeline** for the classic
+  Claude Code flow. Skill runs show their own stages and per-step outputs; the
+  merge/reject actions are code-pipeline only. A requirement with a finished
+  skill run ends as **reported**.
+- **Outputs.** Every successful step is stored as an Aura artifact (`report`
+  for the final step, `pipeline_step` otherwise). With `commit: true`, the
+  final report is committed to the project's default branch — there is no pull
+  request. The run header links the resulting commit.
+- **Search MCP prerequisite.** Research steps get real web search only through
+  an MCP server configured on the **MCP** page. There is no hard-coded search
+  vendor. `mcp: all` passes every enabled server; naming servers in the
+  template restricts the run to those servers and fails fast when one is
+  missing or disabled.
+- **cliver settings.** Skill-pipeline model calls use cliver-core, never a
+  provider SDK. **Settings → Skill pipelines (cliver)** configures a provider
+  preset (`deepseek`, `deepseek-anthropic`, `minimax-anthropic`, `glm`,
+  `glm-anthropic`), a custom Anthropic/OpenAI endpoint, or Auto to reuse the
+  Claude Code Anthropic-compatible credentials. Runs share the max budget,
+  concurrency, and timeout settings; cost reporting uses the model pricing
+  table.
+- **Budget.** The per-run budget is best effort: each step checks the budget
+  before it starts, so the final step can overshoot. A model without a
+  configured price cannot be budgeted.
+- **Transports.** cliver-core supports stdio and streamable HTTP MCP servers.
+  RAGFlow's seeded MCP endpoint is SSE, so v1 skill pipelines do not receive
+  RAGFlow knowledge; the server is skipped under `mcp: all` and rejected when
+  named explicitly.
 
 ## Security posture
 
@@ -335,19 +421,32 @@ Important keys:
 
 ## Troubleshooting
 
-- **Gitea is restarting:** check `docker compose logs gitea`. The container's
-  system SSH daemon occupies port 22; Aura's built-in Gitea SSH server listens on
-  2223 inside the container and is published on host port 2222.
+- **Gitea is restarting:** check `./scripts/compose.sh aura logs gitea`. The
+  container's system SSH daemon occupies port 22; Aura's built-in Gitea SSH
+  server listens on 2223 inside the container and is published on host port
+  2222 + `AURA_PORT_OFFSET` (2322 by default).
 - **Claude runs fail immediately:** verify `claude -p "reply OK"` works in the
   same shell that starts the backend. The backend inherits its environment.
 - **A pipeline is stuck:** use the requirement page's **Cancel pipeline** action.
   On backend restart, stale running rows are reconciled to failed so the
   requirement can be retried.
-- **Token generation failed during bootstrap:** create a token at
-  <http://127.0.0.1:3000/user/settings/applications> and set
-  `AURA_GITEA_TOKEN` in `.env`, then restart the backend.
-- **Port conflict:** change the host ports in `docker-compose.yml`,
-  `frontend/vite.config.ts`, and `AURA_DATABASE_URL`.
+- **Token generation failed during bootstrap:** run `make ports` to find the
+  Gitea port (3100 by default), create a token at
+  `/user/settings/applications` there, set `AURA_GITEA_TOKEN` in `.env`, then
+  restart the backend.
+- **Gitea returns 401 "user does not exist":** the token in `.env` was issued
+  by a previous Gitea database, for example after the data volume was
+  recreated. `make bootstrap` now checks the stored token and regenerates it
+  (and the Actions runner registration token) when Gitea rejects it; restart
+  the backend afterwards to reload `.env`.
+- **Gitea Actions runs stay "waiting":** the runner is started by `make up`
+  (or alone with `make actions-up`) and processes one job at a time. If its
+  logs report `runner registration token not found`, the token predates the
+  current Gitea database: run `make bootstrap` (which refreshes it when the API
+  token is stale) and then `make actions-up` again.
+- **Port conflict:** set `AURA_PORT_OFFSET` in `.env` (for example `200`) and
+  restart. Every make target, container host mapping, local URL, and the Vite
+  dev server follows it; no other file needs editing.
 - **Backend says the schema is not managed by Alembic:** run `make migrate`.
   The startup guard refuses to serve traffic against an unmigrated database.
 

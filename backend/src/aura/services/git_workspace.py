@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlparse, urlunparse
 
 from aura.config import get_settings
@@ -155,6 +155,42 @@ class GitWorkspace:
             "commit",
             "-m",
             message,
+        )
+        _, sha, _ = await _git(path, "rev-parse", "HEAD")
+        return sha.strip()
+
+    async def commit_paths(
+        self,
+        path: Path,
+        paths: list[str],
+        message: str,
+        author_name: str = "Aura Agent",
+        author_email: str = "aura@local",
+    ) -> str | None:
+        """Commit only the named paths, leaving other changes untouched."""
+        safe: list[str] = []
+        for raw in paths:
+            pure = PurePosixPath(raw)
+            if not raw or "\\" in raw or pure.is_absolute() or ".." in pure.parts:
+                raise ValueError(f"Unsafe commit path: {raw}")
+            safe.append(str(pure))
+        if not safe:
+            return None
+        await _git(path, "add", "--", *safe)
+        _, status, _ = await _git(path, "status", "--porcelain", "--", *safe)
+        if not status.strip():
+            return None
+        await _git(
+            path,
+            "-c",
+            f"user.name={author_name}",
+            "-c",
+            f"user.email={author_email}",
+            "commit",
+            "-m",
+            message,
+            "--",
+            *safe,
         )
         _, sha, _ = await _git(path, "rev-parse", "HEAD")
         return sha.strip()

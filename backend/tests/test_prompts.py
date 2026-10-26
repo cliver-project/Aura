@@ -56,6 +56,24 @@ def test_delivery_prompts_include_human_merge_rule() -> None:
         assert "Do not create a pull request" in prompt or "Do not commit or push" in prompt
 
 
+def test_implement_prompt_works_through_failed_verification_report() -> None:
+    prompt = build_stage_prompt(
+        "implement",
+        _context(verification_report_path="docs/reports/REQ-001-verification.md"),
+    )
+    assert "docs/reports/REQ-001-verification.md" in prompt
+    assert "Previous verification failed" in prompt
+    assert "reproduces the failure" in prompt
+    assert "Do not edit the verification report" in prompt
+    assert "Do not weaken acceptance criteria or tests" in prompt
+
+
+def test_implement_prompt_has_no_rework_section_without_a_failed_verification() -> None:
+    prompt = build_stage_prompt("implement", _context())
+    assert "Previous verification failed" not in prompt
+    assert "docs/reports/REQ-001-verification.md" not in prompt
+
+
 def test_knowledge_guardrail_is_included_for_refine_when_enabled() -> None:
     prompt = build_stage_prompt(
         "refine",

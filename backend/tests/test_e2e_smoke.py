@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
     reason="Set AURA_E2E=1 to run against the live local stack",
 )
 
-API = "http://127.0.0.1:8000"
+API = os.environ.get("AURA_E2E_API_URL") or f"http://127.0.0.1:{8000 + get_settings().port_offset}"
 
 
 async def test_live_stack_creates_project_and_requirement() -> None:

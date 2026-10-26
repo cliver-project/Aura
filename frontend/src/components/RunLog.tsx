@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,9 +14,86 @@ interface LogLine {
   text: string;
 }
 
-function describe(event: AgentEvent, index: number): LogLine[] {
+function describe(event: AgentEvent, index: number, t: TFunction): LogLine[] {
   const data = event.data as Record<string, any>;
   const key = `${event.seq ?? index}`;
+
+  if (event.type.startsWith("pipeline.")) {
+    const step = String(data.step ?? "");
+    const error = String(data.error ?? data.public_error ?? "");
+    if (event.type === "pipeline.start") {
+      return [
+        {
+          key,
+          kind: "system",
+          text: t("logs.pipelineStart", { count: data.step_count ?? 0 }),
+        },
+      ];
+    }
+    if (event.type === "pipeline.step_start") {
+      return [{ key, kind: "system", text: t("logs.stepStart", { step }) }];
+    }
+    if (event.type === "pipeline.step_end") {
+      return [{ key, kind: "result", text: t("logs.stepEnd", { step }) }];
+    }
+    if (event.type === "pipeline.step_error") {
+      return [{ key, kind: "error", text: t("logs.stepError", { step, error }) }];
+    }
+    if (event.type === "pipeline.end") {
+      return [
+        {
+          key,
+          kind: data.ok === false ? "error" : "result",
+          text: t("logs.pipelineEnd", { count: data.steps_run ?? 0 }),
+        },
+      ];
+    }
+    return [];
+  }
+
+  if (event.type.startsWith("tool.")) {
+    const tool = String(data.tool_name ?? "");
+    if (event.type === "tool.start") {
+      return [{ key, kind: "tool", text: t("logs.toolStart", { tool }) }];
+    }
+    if (event.type === "tool.end") {
+      return [
+        {
+          key,
+          kind: "result",
+          text: t("logs.toolEnd", { tool, chars: data.result_chars ?? 0 }),
+        },
+      ];
+    }
+    if (event.type === "tool.error") {
+      return [
+        {
+          key,
+          kind: "error",
+          text: t("logs.toolError", {
+            tool,
+            error: String(data.error ?? data.public_error ?? ""),
+          }),
+        },
+      ];
+    }
+    if (event.type === "tool.permission_denied") {
+      return [{ key, kind: "error", text: t("logs.toolDenied", { tool }) }];
+    }
+    return [];
+  }
+
+  if (event.type === "inference.error") {
+    return [
+      {
+        key,
+        kind: "error",
+        text: t("logs.inferenceError", {
+          error: String(data.error ?? data.public_error ?? ""),
+        }),
+      },
+    ];
+  }
 
   if (event.type === "system") {
     return [
@@ -99,8 +177,8 @@ export function RunLog({ runId, className }: { runId: string | null; className?:
   const bottom = useRef<HTMLDivElement>(null);
 
   const lines = useMemo(
-    () => events.flatMap((event, index) => describe(event, index)),
-    [events],
+    () => events.flatMap((event, index) => describe(event, index, t)),
+    [events, t],
   );
 
   useEffect(() => {

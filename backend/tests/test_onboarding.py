@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from aura.config import clear_settings_cache, default_ragflow_url
 from aura.services.onboarding import (
     OnboardingError,
     find_key_by_path,
@@ -74,3 +75,15 @@ def test_generate_ssh_key(tmp_path) -> None:
     assert len(keys) == 1
     assert (tmp_path / ".ssh" / "id_ed25519").exists()
     assert (tmp_path / ".ssh" / "id_ed25519.pub").exists()
+
+
+def test_ragflow_defaults_follow_port_offset(monkeypatch) -> None:
+    from aura.schemas import RagflowConfigRequest
+
+    monkeypatch.setenv("AURA_PORT_OFFSET", "25")
+    clear_settings_cache()
+    try:
+        assert default_ragflow_url() == "http://127.0.0.1:9405"
+        assert RagflowConfigRequest().url == "http://127.0.0.1:9405"
+    finally:
+        clear_settings_cache()

@@ -9,12 +9,79 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Hostnames Aura considers local. Every local URL is rebased onto the port
+# computed from its classic base port plus AURA_PORT_OFFSET.
+LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+
+# Classic host port of each local URL setting. Database URLs use their own base.
+LOCAL_URL_BASE_PORTS: dict[str, int] = {
+    "gitea_url": 3000,
+    "public_url": 5173,
+    "database_admin_url": 8081,
+    "ragflow_url": 9380,
+    "ragflow_mcp_url": 9382,
+    "ragflow_web_url": 8080,
+}
+
+DATABASE_BASE_PORT = 5433
+
+
+def rebase_local_url(value: str, port: int) -> str:
+    """Move a local HTTP URL onto ``port``, preserving everything else.
+
+    Remote URLs and values that are not absolute URLs are returned unchanged.
+    """
+    if not value:
+        return value
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if parts.hostname not in LOCAL_HOSTNAMES:
+        return value
+    host = parts.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    userinfo = ""
+    if "@" in parts.netloc:
+        userinfo = parts.netloc.rsplit("@", 1)[0] + "@"
+    return urlunsplit((parts.scheme, f"{userinfo}{host}:{port}", parts.path, parts.query, parts.fragment))
+
+
+def rebase_local_urls(values: dict[str, str], port_offset: int) -> dict[str, str]:
+    """Rebase every known local URL in ``values`` onto the offset ports."""
+    result = dict(values)
+    for key, base_port in LOCAL_URL_BASE_PORTS.items():
+        if key in result:
+            result[key] = rebase_local_url(result[key], base_port + port_offset)
+    return result
+
+
+def rebase_database_url(value: str, port: int) -> str:
+    """Move a local database URL onto ``port``; remote URLs stay unchanged."""
+    if not value:
+        return value
+    try:
+        url = make_url(value)
+    except ArgumentError:
+        return value
+    if url.host not in LOCAL_HOSTNAMES:
+        return value
+    return url.set(port=port).render_as_string(hide_password=False)
+
+
+def default_ragflow_url() -> str:
+    """Default local RAGFlow API URL for the configured port offset."""
+    return f"http://127.0.0.1:{9380 + get_settings().port_offset}"
 
 
 class Settings(BaseSettings):
@@ -27,6 +94,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Aura"
+    port_offset: int = Field(default=100, ge=0, le=40000)
     database_url: str = "postgresql+asyncpg://aura:aura@127.0.0.1:5433/aura"
 
     gitea_url: str = "http://localhost:3000"
@@ -40,6 +108,7 @@ class Settings(BaseSettings):
     workspace_dir: Path = Field(default=REPO_ROOT / "var" / "workspaces")
     log_dir: Path = Field(default=REPO_ROOT / "var" / "logs")
     skills_dir: Path = Field(default=REPO_ROOT / "skills")
+    pipelines_dir: Path = Field(default=REPO_ROOT / "pipelines")
 
     claude_bin: str = "claude"
     default_model: str = ""
@@ -47,8 +116,16 @@ class Settings(BaseSettings):
     max_budget_usd: float = 10.0
     max_concurrent_runs: int = 3
     agent_timeout_seconds: int = 3600
+    # None means derive from AURA_PORT_OFFSET; an explicit value wins.
+    frontend_port: int | None = None
     public_url: str = "http://127.0.0.1:5173"
     database_admin_url: str = "http://127.0.0.1:8081"
+
+    cliver_provider: str = ""
+    cliver_protocol: str = "anthropic"
+    cliver_base_url: str = ""
+    cliver_model: str = ""
+    cliver_api_key: str = ""
 
     anthropic_base_url: str = ""
     anthropic_auth_token: str = ""
@@ -75,10 +152,29 @@ class Settings(BaseSettings):
     default_theme: str = "system"
     auto_pipeline: bool = True
 
-    cors_origins: list[str] = [
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-    ]
+    # Empty means derive from frontend_port; an explicit list is respected.
+    cors_origins: list[str] = []
+
+    @model_validator(mode="after")
+    def _apply_port_offset(self) -> Settings:
+        """Move every Aura-managed local URL onto the offset host ports."""
+        self.database_url = rebase_database_url(
+            self.database_url, DATABASE_BASE_PORT + self.port_offset
+        )
+        urls = rebase_local_urls(
+            {key: getattr(self, key) for key in LOCAL_URL_BASE_PORTS},
+            self.port_offset,
+        )
+        for key, value in urls.items():
+            setattr(self, key, value)
+        if self.frontend_port is None:
+            self.frontend_port = 5173 + self.port_offset
+        if not self.cors_origins:
+            self.cors_origins = [
+                f"http://127.0.0.1:{self.frontend_port}",
+                f"http://localhost:{self.frontend_port}",
+            ]
+        return self
 
     @property
     def sync_database_url(self) -> str:

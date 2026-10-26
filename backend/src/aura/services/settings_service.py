@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.config import Settings, get_settings
+from aura.config import Settings, get_settings, rebase_local_urls
 from aura.models import AppSetting
 from aura.services.languages import (
     INITIAL_ONLY_KEYS,
@@ -22,6 +22,7 @@ SECRET_KEYS = {
     "ragflow_api_key",
     "ragflow_account_password",
     "anthropic_auth_token",
+    "cliver_api_key",
 }
 MASK = "********"
 INITIAL_DEFAULTS = {"gitea_language": "en-US", "ragflow_language": "en"}
@@ -36,6 +37,11 @@ EDITABLE_KEYS: tuple[str, ...] = (
     "gitea_language",
     "claude_bin",
     "default_model",
+    "cliver_provider",
+    "cliver_protocol",
+    "cliver_base_url",
+    "cliver_model",
+    "cliver_api_key",
     "anthropic_base_url",
     "anthropic_auth_token",
     "anthropic_model",
@@ -73,6 +79,11 @@ BASELINE_ATTRS = {
     "gitea_language": "gitea_language",
     "claude_bin": "claude_bin",
     "default_model": "default_model",
+    "cliver_provider": "cliver_provider",
+    "cliver_protocol": "cliver_protocol",
+    "cliver_base_url": "cliver_base_url",
+    "cliver_model": "cliver_model",
+    "cliver_api_key": "cliver_api_key",
     "anthropic_base_url": "anthropic_base_url",
     "anthropic_auth_token": "anthropic_auth_token",
     "anthropic_model": "anthropic_model",
@@ -192,7 +203,12 @@ class SettingsService:
     async def effective_raw(cls, session: AsyncSession) -> dict[str, Any]:
         baseline = cls.baseline()
         overrides = await cls.overrides(session)
-        return merge_effective(baseline, overrides)
+        merged = merge_effective(baseline, overrides)
+        # Database overrides win above the baseline, so they are rebased here
+        # as well: stored local URLs follow AURA_PORT_OFFSET without a migration.
+        string_values = {key: value for key, value in merged.items() if isinstance(value, str)}
+        merged.update(rebase_local_urls(string_values, get_settings().port_offset))
+        return merged
 
     @classmethod
     async def effective(cls, session: AsyncSession) -> dict[str, Any]:

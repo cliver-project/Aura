@@ -7,10 +7,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.config import get_settings
+from aura.config import default_ragflow_url, get_settings
 from aura.db import get_session
 from aura.schemas import KnowledgeStatus
-from aura.services.onboarding import DEFAULT_RAGFLOW_URL
 from aura.services.ragflow import RagflowClient, RagflowError
 from aura.services.settings_service import SettingsService
 
@@ -20,7 +19,7 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 async def _client(session: AsyncSession) -> tuple[RagflowClient, str]:
     runtime = await SettingsService.effective_raw(session)
     settings = get_settings()
-    url = str(runtime.get("ragflow_url") or DEFAULT_RAGFLOW_URL).rstrip("/")
+    url = str(runtime.get("ragflow_url") or default_ragflow_url()).rstrip("/")
     key = str(runtime.get("ragflow_api_key") or "")
     return (
         RagflowClient(

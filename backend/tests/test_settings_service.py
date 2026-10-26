@@ -85,3 +85,73 @@ def test_model_prices_are_normalized_and_validated() -> None:
     assert prices["m"]["output"] == 0.0
     with pytest.raises(ValueError):
         coerce_value("model_prices", {"m": {"input": -1}}, {"model_prices": {}})
+
+
+def test_cliver_keys_are_editable_and_secret_is_masked() -> None:
+    from aura.services.settings_service import EDITABLE_KEYS
+
+    for key in ("cliver_provider", "cliver_protocol", "cliver_base_url", "cliver_model", "cliver_api_key"):
+        assert key in EDITABLE_KEYS
+    masked = mask_values({"cliver_api_key": "secret", "cliver_model": "m"})
+    assert masked["cliver_api_key"] == MASK
+    assert masked["cliver_model"] == "m"
+
+
+def test_cliver_environment_keys_are_detected(monkeypatch) -> None:
+    monkeypatch.setenv("AURA_CLIVER_MODEL", "from-env")
+    assert "cliver_model" in environment_keys()
+
+
+def test_cliver_baseline_defaults(monkeypatch) -> None:
+    monkeypatch.delenv("AURA_CLIVER_PROTOCOL", raising=False)
+    clear_settings_cache()
+    try:
+        baseline = SettingsService.baseline()
+        assert baseline["cliver_provider"] == ""
+        assert baseline["cliver_protocol"] == "anthropic"
+    finally:
+        clear_settings_cache()
+
+
+class _FakeAppSetting:
+    def __init__(self, key: str, value: object) -> None:
+        self.key = key
+        self.value = value
+
+
+class _FakeResult:
+    def __init__(self, rows: list[_FakeAppSetting]) -> None:
+        self._rows = rows
+
+    def scalars(self) -> "_FakeResult":
+        return self
+
+    def all(self) -> list[_FakeAppSetting]:
+        return self._rows
+
+
+class _FakeSession:
+    def __init__(self, rows: list[_FakeAppSetting]) -> None:
+        self._rows = rows
+
+    async def execute(self, _statement: object) -> _FakeResult:
+        return _FakeResult(self._rows)
+
+
+async def test_effective_raw_rebases_local_database_urls(monkeypatch) -> None:
+    monkeypatch.setenv("AURA_PORT_OFFSET", "100")
+    clear_settings_cache()
+    session = _FakeSession(
+        [
+            _FakeAppSetting("gitea_url", "http://localhost:3000"),
+            _FakeAppSetting("ragflow_url", "http://127.0.0.1:9380/"),
+            _FakeAppSetting("database_admin_url", "http://db-admin.example.com:8081"),
+        ]
+    )
+    try:
+        values = await SettingsService.effective_raw(session)  # type: ignore[arg-type]
+    finally:
+        clear_settings_cache()
+    assert values["gitea_url"] == "http://localhost:3100"
+    assert values["ragflow_url"] == "http://127.0.0.1:9480/"
+    assert values["database_admin_url"] == "http://db-admin.example.com:8081"

@@ -11,7 +11,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ENV_FILE="$ROOT/.env"
-COMPOSE=(docker compose)
 
 log() { printf '[aura] %s\n' "$*"; }
 fail() { printf '[aura] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -49,6 +48,16 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 chmod 600 "$ENV_FILE"
 
+# Keep an explicit offset in .env so every later make target agrees.
+if [[ -z "$(get_env_value AURA_PORT_OFFSET)" ]]; then
+  set_env_value AURA_PORT_OFFSET "${AURA_PORT_OFFSET:-100}"
+fi
+
+# shellcheck source=ports.sh
+source "$ROOT/scripts/ports.sh"
+COMPOSE=("$ROOT/scripts/compose.sh" aura)
+GITEA_URL="http://127.0.0.1:$AURA_GITEA_HTTP_PORT"
+
 PG_PASSWORD="$(get_env_value AURA_POSTGRES_PASSWORD)"
 GITEA_USER="$(get_env_value AURA_GITEA_USER)"
 [[ -n "$GITEA_USER" ]] || GITEA_USER=aura
@@ -60,13 +69,13 @@ log "starting PostgreSQL and Gitea"
 
 log "waiting for Gitea"
 for _ in $(seq 1 90); do
-  if curl -fsS "http://127.0.0.1:3000/api/v1/version" >/dev/null 2>&1; then
+  if curl -fsS "$GITEA_URL/api/v1/version" >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-curl -fsS "http://127.0.0.1:3000/api/v1/version" >/dev/null 2>&1 \
-  || fail "Gitea did not become healthy; run: docker compose logs gitea"
+curl -fsS "$GITEA_URL/api/v1/version" >/dev/null 2>&1 \
+  || fail "Gitea did not become healthy; run: make status"
 
 # 3. Create the admin user (ignore "already exists").
 if [[ -n "$GITEA_PASSWORD" ]]; then
@@ -79,8 +88,19 @@ if [[ -n "$GITEA_PASSWORD" ]]; then
     --must-change-password=false >/dev/null 2>&1 || true
 fi
 
-# 4. Generate an API token when none exists.
+# 4. Generate an API token when none exists or the stored one is stale.
+# A Gitea data reset removes the token rows while .env keeps the old value, so
+# an existing token is only reused when Gitea still accepts it.
 TOKEN="$(get_env_value AURA_GITEA_TOKEN)"
+if [[ -n "$TOKEN" ]] && ! curl -fsS \
+  -H "Authorization: token $TOKEN" \
+  "$GITEA_URL/api/v1/user" >/dev/null 2>&1; then
+  log "stored Gitea API token is no longer valid; generating a new one"
+  TOKEN=""
+  # A Gitea data reset also drops the registered runner token, so force a
+  # fresh registration token instead of reusing the stale value.
+  set_env_value AURA_RUNNER_TOKEN ""
+fi
 if [[ -z "$TOKEN" ]]; then
   log "generating Gitea API token"
   TOKEN_NAME="aura-api-$(date +%s)"
@@ -95,7 +115,7 @@ if [[ -z "$TOKEN" ]]; then
     log "Gitea API token stored in .env"
   else
     log "WARNING: could not generate an API token automatically."
-    log "Create one at http://127.0.0.1:3000/user/settings/applications and set AURA_GITEA_TOKEN in .env"
+    log "Create one at $GITEA_URL/user/settings/applications and set AURA_GITEA_TOKEN in .env"
   fi
 fi
 
@@ -114,8 +134,8 @@ fi
 log "starting core containers"
 "${COMPOSE[@]}" up -d
 
-log "ready"
-log "  Gitea:   http://127.0.0.1:3000"
+log "ready (port offset $AURA_PORT_OFFSET)"
+log "  Gitea:   $GITEA_URL"
 log "  Next:    make backend   (terminal 1)"
 log "           make web       (terminal 2)"
 log "       or  make up        (background)"

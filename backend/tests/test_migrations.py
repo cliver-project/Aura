@@ -40,6 +40,7 @@ def test_offline_upgrade_renders_all_tables() -> None:
         "skills",
         "mcp_servers",
         "app_settings",
+        "pipeline_templates",
     ):
         assert f"CREATE TABLE {table}" in sql
     assert "CREATE INDEX ix_requirements_project_id" in sql
@@ -50,6 +51,12 @@ def test_offline_upgrade_renders_all_tables() -> None:
     assert "env JSON NOT NULL" in sql
     assert "ragflow_dataset_ids JSON NOT NULL" in sql
     assert "model_usage JSON NOT NULL" in sql
+    assert "ADD COLUMN kind VARCHAR(20) DEFAULT 'code' NOT NULL" in sql
+    assert "ADD COLUMN template VARCHAR(64)" in sql
+    assert "ADD COLUMN commit_sha VARCHAR(64)" in sql
+    assert "ADD COLUMN title VARCHAR(300) DEFAULT '' NOT NULL" in sql
+    assert "ADD COLUMN position INTEGER DEFAULT '0' NOT NULL" in sql
+    assert "pipeline_templates_name_key" in sql
 
 
 @pytest.mark.skipif(

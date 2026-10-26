@@ -29,6 +29,7 @@ class StageContext:
     target_version: int = 2
     angle: str = ""
     spec_path: str = ""
+    verification_report_path: str = ""
     review_paths: list[str] = field(default_factory=list)
     knowledge_enabled: bool = False
     knowledge_dataset_ids: list[str] = field(default_factory=list)
@@ -180,6 +181,18 @@ Reviews:
         )
 
     if stage == "implement":
+        rework = ""
+        if context.verification_report_path:
+            rework = f"""
+Previous verification failed:
+Read the report at `{context.verification_report_path}` (committed on this
+branch) before changing code. Treat every failed or partial acceptance
+criterion and every blocking or high-severity finding in it as required work.
+For each one, add or update a test that reproduces the failure, then fix the
+implementation until the test passes. Re-run the full test suite.
+Do not edit the verification report; the verify stage regenerates it.
+Do not weaken acceptance criteria or tests to make them pass.
+"""
         return (
             header
             + f"""
@@ -192,6 +205,7 @@ Do not create a pull request; the orchestrator commits and pushes your changes.
 Leave the repository clean and working. Summarize files changed, commands run,
 and test results in your final response.
 """
+            + rework
         )
 
     if stage == "verify":

@@ -138,6 +138,9 @@ class PipelineRun(Base):
     )
     status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)
     current_stage: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="code", nullable=False)
+    template: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    commit_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     auto_mode: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -153,6 +156,8 @@ class StageRun(Base):
         String(36), ForeignKey("pipeline_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
     stage: Mapped[str] = mapped_column(String(60), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
     agent_profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     agent_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -235,6 +240,15 @@ class McpServer(Base, TimestampMixin):
     url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     headers: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class PipelineTemplate(Base, TimestampMixin):
+    __tablename__ = "pipeline_templates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), default="user", nullable=False)
 
 
 class AppSetting(Base):

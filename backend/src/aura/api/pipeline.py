@@ -10,11 +10,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.db import get_session
 from aura.models import AgentRun, PipelineRun, StageRun
-from aura.schemas import PipelineRunOut, PipelineStart, RejectRequest, StageRunOut
+from aura.schemas import (
+    PipelineRunOut,
+    PipelineStart,
+    RejectRequest,
+    SkillPipelineStart,
+    StageRunOut,
+)
 from aura.services.pipeline import engine
 from aura.services.pricing import agent_cost, prices_from_runtime
 from aura.services.pricing import total_tokens as usage_total_tokens
 from aura.services.settings_service import SettingsService
+from aura.services.skill_pipelines import (
+    SkillPipelineConflict,
+    SkillPipelineError,
+    SkillPipelineNotFound,
+    skill_engine,
+)
 
 router = APIRouter(prefix="/api", tags=["pipeline"])
 
@@ -25,7 +37,10 @@ async def _to_out(session: AsyncSession, pipeline: PipelineRun) -> PipelineRunOu
             await session.execute(
                 select(StageRun)
                 .where(StageRun.pipeline_run_id == pipeline.id)
-                .order_by(StageRun.started_at.asc().nulls_first())
+                .order_by(
+                    StageRun.position.asc(),
+                    StageRun.started_at.asc().nulls_first(),
+                )
             )
         )
         .scalars()
@@ -89,6 +104,27 @@ async def start_pipeline(
     return await _to_out(session, pipeline)
 
 
+@router.post(
+    "/requirements/{requirement_id}/skill-pipeline",
+    response_model=PipelineRunOut,
+    status_code=202,
+)
+async def start_skill_pipeline(
+    requirement_id: str,
+    payload: SkillPipelineStart,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PipelineRunOut:
+    try:
+        pipeline = await skill_engine.start(session, requirement_id, payload.template)
+    except SkillPipelineNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SkillPipelineConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SkillPipelineError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await _to_out(session, pipeline)
+
+
 @router.get("/requirements/{requirement_id}/pipeline-runs", response_model=list[PipelineRunOut])
 async def list_pipeline_runs(
     requirement_id: str,
@@ -124,12 +160,17 @@ async def cancel_pipeline(
     pipeline_id: str,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PipelineRunOut:
+    pipeline = await session.get(PipelineRun, pipeline_id)
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
     try:
-        await engine.cancel(session, pipeline_id)
+        if pipeline.kind == "skill":
+            await skill_engine.cancel(session, pipeline_id)
+        else:
+            await engine.cancel(session, pipeline_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    pipeline = await session.get(PipelineRun, pipeline_id)
-    assert pipeline is not None
+    await session.refresh(pipeline)
     return await _to_out(session, pipeline)
 
 
@@ -138,6 +179,13 @@ async def merge_pipeline(
     pipeline_id: str,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PipelineRunOut:
+    existing = await session.get(PipelineRun, pipeline_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+    if existing.kind != "code":
+        raise HTTPException(
+            status_code=409, detail="Only coding pipelines can be merged/rejected."
+        )
     try:
         pipeline = await engine.merge(session, pipeline_id)
     except ValueError as exc:
@@ -153,6 +201,13 @@ async def reject_pipeline(
     payload: RejectRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PipelineRunOut:
+    existing = await session.get(PipelineRun, pipeline_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+    if existing.kind != "code":
+        raise HTTPException(
+            status_code=409, detail="Only coding pipelines can be merged/rejected."
+        )
     try:
         pipeline = await engine.reject(session, pipeline_id, payload.reason)
     except ValueError as exc:

@@ -1,10 +1,15 @@
+from types import SimpleNamespace
+
 import pytest
 
 from aura.services.pipeline import (
     STAGES,
+    PipelineEngine,
     knowledge_available,
     meaningful_file,
     report_verdict,
+    reusable_pull_request,
+    rework_report_path,
     stage_sequence,
     start_block_reason,
 )
@@ -52,6 +57,52 @@ def test_meaningful_file_requires_content(tmp_path) -> None:
     assert meaningful_file(path) is False
     path.write_text("x" * 200, encoding="utf-8")
     assert meaningful_file(path) is True
+
+
+def test_failed_verification_report_is_injected_for_rework() -> None:
+    assert (
+        rework_report_path("implement", "verification_failed", "REQ-001")
+        == "docs/reports/REQ-001-verification.md"
+    )
+
+
+def test_rework_report_is_limited_to_failed_implement_runs() -> None:
+    assert rework_report_path("implement", "in_progress", "REQ-001") == ""
+    assert rework_report_path("verify", "verification_failed", "REQ-001") == ""
+
+
+def test_stage_context_carries_the_rework_report_for_implement() -> None:
+    requirement = SimpleNamespace(
+        id="req-1",
+        key="REQ-001",
+        title="Content site",
+        initial_idea="Idea",
+        status="verification_failed",
+        branch_name="feature/REQ-001",
+        current_version=1,
+    )
+    project = SimpleNamespace(name="Demo", slug="demo", repo_owner="owner", repo_name="repo")
+    engine = PipelineEngine()
+
+    assert (
+        engine._context(requirement, project, "implement").verification_report_path
+        == "docs/reports/REQ-001-verification.md"
+    )
+    assert engine._context(requirement, project, "verify").verification_report_path == ""
+    requirement.status = "in_progress"
+    assert engine._context(requirement, project, "implement").verification_report_path == ""
+
+
+def test_open_pull_request_for_the_branch_is_reused() -> None:
+    pull = {"number": 7, "state": "open", "head": {"ref": "feature/REQ-001"}}
+    assert reusable_pull_request(pull, "feature/REQ-001") == pull
+
+
+def test_closed_or_foreign_pull_request_is_not_reused() -> None:
+    pull = {"number": 7, "state": "open", "head": {"ref": "feature/REQ-001"}}
+    assert reusable_pull_request({**pull, "state": "closed"}, "feature/REQ-001") is None
+    assert reusable_pull_request({**pull, "head": {"ref": "feature/OTHER"}}, "feature/REQ-001") is None
+    assert reusable_pull_request(None, "feature/REQ-001") is None
 
 
 def test_report_verdict_parsing() -> None:

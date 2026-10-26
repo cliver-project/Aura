@@ -11,6 +11,7 @@ const VARIANTS: Record<string, "default" | "secondary" | "outline" | "success" |
   verified: "success",
   verification_failed: "destructive",
   done: "success",
+  reported: "info",
   rejected: "destructive",
   queued: "muted",
   running: "warning",

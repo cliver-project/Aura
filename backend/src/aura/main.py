@@ -7,12 +7,26 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from aura.api import agents, health, knowledge, mcp, onboarding, pipeline, projects, requirements, runs, skills, ws
+from aura.api import (
+    agents,
+    health,
+    knowledge,
+    mcp,
+    onboarding,
+    pipeline,
+    pipeline_templates,
+    projects,
+    requirements,
+    runs,
+    skills,
+    ws,
+)
 from aura.api import settings as settings_api
 from aura.config import get_settings
 from aura.db import SessionLocal, engine
 from aura.migrate import ensure_current_revision
 from aura.services.mcp_service import cleanup_runtime_configs
+from aura.services.pipeline_templates import seed_pipeline_templates
 from aura.services.seed import (
     apply_knowledge_defaults,
     reconcile_stale_runs,
@@ -29,6 +43,7 @@ async def lifespan(app: FastAPI):
         await seed_default_mcp_servers(session)
         await seed_default_agents(session)
         await apply_knowledge_defaults(session)
+        await seed_pipeline_templates(session)
         await reconcile_stale_runs(session)
     try:
         yield
@@ -59,6 +74,7 @@ def create_app(startup: bool = True) -> FastAPI:
     app.include_router(requirements.router)
     app.include_router(runs.router)
     app.include_router(skills.router)
+    app.include_router(pipeline_templates.router)
     app.include_router(agents.router)
     app.include_router(mcp.router)
     app.include_router(pipeline.router)

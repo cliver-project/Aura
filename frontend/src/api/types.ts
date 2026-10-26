@@ -36,6 +36,7 @@ export type RequirementStatus =
   | "verified"
   | "verification_failed"
   | "done"
+  | "reported"
   | "rejected"
   | string;
 
@@ -167,6 +168,8 @@ export interface StageRun {
   id: string;
   pipeline_run_id: string;
   stage: string;
+  title?: string;
+  position?: number;
   status: string;
   agent_profile_id?: string | null;
   agent_run_id?: string | null;
@@ -185,6 +188,9 @@ export interface PipelineRun {
   requirement_id: string;
   status: string;
   current_stage?: string | null;
+  kind: "code" | "skill";
+  template?: string | null;
+  commit_sha?: string | null;
   auto_mode: boolean;
   error?: string | null;
   total_cost_usd: number;
@@ -193,6 +199,32 @@ export interface PipelineRun {
   started_at?: string | null;
   finished_at?: string | null;
   stages: StageRun[];
+}
+
+export interface PipelineTemplateStep {
+  name: string;
+  title: string;
+  skill: string;
+  deliverable: string;
+}
+
+export interface PipelineTemplate {
+  name: string;
+  description: string;
+  runner: string;
+  tools: string;
+  mcp: string;
+  commit: boolean;
+  result_status: string;
+  steps: PipelineTemplateStep[];
+  source: string;
+  valid: boolean;
+  error?: string | null;
+}
+
+export interface PipelineTemplateDetail extends PipelineTemplate {
+  content: string;
+  notes: string;
 }
 
 export interface SettingsResponse {

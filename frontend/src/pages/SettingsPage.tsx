@@ -28,6 +28,11 @@ const EDITABLE = [
   "claude_code_effort_level",
   "claude_code_auto_compact_window",
   "claude_code_disable_unknown_model_window_enforcement",
+  "cliver_provider",
+  "cliver_protocol",
+  "cliver_base_url",
+  "cliver_model",
+  "cliver_api_key",
   "model_prices",
   "permission_mode",
   "max_budget_usd",
@@ -260,6 +265,56 @@ export function SettingsPage() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
+            <CardTitle>{t("settings.groupCliver")}</CardTitle>
+            {sourceBadge("cliver_provider")}
+          </div>
+          <CardDescription>{t("settings.cliverHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          {field("cliver_provider", "settings.cliverProvider", {
+            select: [
+              { value: "", label: t("settings.cliverProviderAuto") },
+              { value: "deepseek", label: t("settings.cliverProviderDeepseek") },
+              {
+                value: "deepseek-anthropic",
+                label: t("settings.cliverProviderDeepseekAnthropic"),
+              },
+              {
+                value: "minimax-anthropic",
+                label: t("settings.cliverProviderMinimaxAnthropic"),
+              },
+              { value: "glm", label: t("settings.cliverProviderGlm") },
+              { value: "glm-anthropic", label: t("settings.cliverProviderGlmAnthropic") },
+              { value: "custom", label: t("settings.cliverProviderCustom") },
+            ],
+          })}
+          {field("cliver_protocol", "settings.cliverProtocol", {
+            hintKey: "settings.cliverProtocolHint",
+            select: [
+              { value: "anthropic", label: "Anthropic" },
+              { value: "openai", label: "OpenAI" },
+            ],
+          })}
+          {field("cliver_base_url", "settings.cliverBaseUrl", {
+            hintKey: "settings.cliverBaseUrlHint",
+          })}
+          {field("cliver_model", "settings.cliverModel")}
+          {field("cliver_api_key", "settings.cliverApiKey", {
+            secret: true,
+            hintKey: "settings.secretHint",
+          })}
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            {t("settings.cliverProviderHint")} {t("settings.cliverCustomHint")}
+          </p>
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            {t("settings.cliverBudgetHint")}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2">
             <CardTitle>{t("settings.groupPricing")}</CardTitle>
             {sourceBadge("model_prices")}
           </div>
@@ -414,7 +469,7 @@ export function SettingsPage() {
           {field("database_admin_url", "settings.databaseAdminUrl")}
           <Button variant="outline" asChild>
             <a
-              href={String(values.database_admin_url ?? "http://127.0.0.1:8081")}
+              href={String(values.database_admin_url ?? "http://127.0.0.1:8181")}
               target="_blank"
               rel="noreferrer"
             >

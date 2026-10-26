@@ -9,6 +9,7 @@ import {
   PlaySquare,
   Settings,
   Sparkles,
+  Workflow,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -25,6 +26,7 @@ const NAV = [
   { to: "/knowledge", labelKey: "nav.knowledge", icon: BookOpen },
   { to: "/agents", labelKey: "nav.agents", icon: Bot },
   { to: "/skills", labelKey: "nav.skills", icon: Sparkles },
+  { to: "/pipelines", labelKey: "nav.pipelines", icon: Workflow },
   { to: "/mcp", labelKey: "nav.mcp", icon: Plug },
   { to: "/runs", labelKey: "nav.runs", icon: PlaySquare },
   { to: "/settings", labelKey: "nav.settings", icon: Settings },
@@ -43,7 +45,7 @@ export function AppLayout() {
     queryFn: async () => (await api.get<SettingsResponse>("/settings")).data,
   });
   const databaseAdminUrl = String(
-    settings.data?.values.database_admin_url ?? "http://127.0.0.1:8081",
+    settings.data?.values.database_admin_url ?? "http://127.0.0.1:8181",
   );
 
   const current =

@@ -14,6 +14,7 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { McpServersPage } from "@/pages/McpServersPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
+import { PipelinesPage } from "@/pages/PipelinesPage";
 import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RequirementDetailPage } from "@/pages/RequirementDetailPage";
@@ -41,6 +42,7 @@ function AppRoutes() {
         <Route path="/requirements/:requirementId" element={<RequirementDetailPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/skills" element={<SkillsPage />} />
+        <Route path="/pipelines" element={<PipelinesPage />} />
         <Route path="/mcp" element={<McpServersPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

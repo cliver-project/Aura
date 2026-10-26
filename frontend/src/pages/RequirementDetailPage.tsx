@@ -18,9 +18,11 @@ import type {
   AgentRun,
   Artifact,
   PipelineRun,
+  PipelineTemplate,
   Project,
   Requirement,
   RequirementVersion,
+  StageRun,
 } from "@/api/types";
 import { Markdown } from "@/components/Markdown";
 import { RunLog } from "@/components/RunLog";
@@ -29,6 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs } from "@/components/ui/tabs";
@@ -54,6 +57,7 @@ export function RequirementDetailPage() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [selectedTemplate, setSelectedTemplate] = useState("");
 
   const requirement = useQuery({
     queryKey: ["requirement", requirementId],
@@ -102,9 +106,16 @@ export function RequirementDetailPage() {
     refetchInterval: 4000,
   });
 
+  const templates = useQuery({
+    queryKey: ["pipeline-templates"],
+    queryFn: async () => (await api.get<PipelineTemplate[]>("/pipeline-templates")).data,
+  });
+  const skillTemplates = (templates.data ?? []).filter((template) => template.valid);
+
   const latest = pipelines.data?.[0];
   const awaiting =
     pipelines.data?.find((pipeline) => pipeline.status === "awaiting_merge") ?? null;
+  const mergeCandidate = awaiting?.kind === "code" ? awaiting : null;
   const activePipeline =
     pipelines.data?.find((pipeline) => ["queued", "running"].includes(pipeline.status)) ?? null;
   const delivered = requirement.data?.status === "done";
@@ -142,6 +153,20 @@ export function RequirementDetailPage() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const startSkillPipeline = useMutation({
+    mutationFn: async (template: string) =>
+      (
+        await api.post<PipelineRun>(`/requirements/${requirementId}/skill-pipeline`, {
+          template,
+        })
+      ).data,
+    onSuccess: () => {
+      toast.success(t("requirement.skillPipelineStarted"));
+      refresh();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const cancelPipeline = useMutation({
     mutationFn: async () => api.post(`/pipeline-runs/${activePipeline?.id}/cancel`),
     onSuccess: () => {
@@ -152,7 +177,7 @@ export function RequirementDetailPage() {
   });
 
   const mergePipeline = useMutation({
-    mutationFn: async () => api.post(`/pipeline-runs/${awaiting?.id}/merge`),
+    mutationFn: async () => api.post(`/pipeline-runs/${mergeCandidate?.id}/merge`),
     onSuccess: () => {
       toast.success(t("requirement.mergePr"));
       setMergeOpen(false);
@@ -163,7 +188,7 @@ export function RequirementDetailPage() {
 
   const rejectPipeline = useMutation({
     mutationFn: async () =>
-      api.post(`/pipeline-runs/${awaiting?.id}/reject`, { reason: rejectReason }),
+      api.post(`/pipeline-runs/${mergeCandidate?.id}/reject`, { reason: rejectReason }),
     onSuccess: () => {
       toast.success(t("requirement.reject"));
       setRejectOpen(false);
@@ -182,6 +207,25 @@ export function RequirementDetailPage() {
     return map;
   }, [runs.data]);
 
+  // Stage status belongs to the requirement, not to the latest run. Retrying
+  // one stage creates a run containing only that stage, so derive each stage's
+  // badge from its most recent executed stage run across all code pipelines.
+  const latestCodeStageRuns = useMemo(() => {
+    const latest = new Map<string, { stageRun: StageRun; order: string }>();
+    for (const pipeline of pipelines.data ?? []) {
+      if (pipeline.kind !== "code") continue;
+      for (const stageRun of pipeline.stages ?? []) {
+        if (stageRun.status === "pending") continue;
+        const order = stageRun.started_at ?? stageRun.finished_at ?? pipeline.created_at;
+        const current = latest.get(stageRun.stage);
+        if (!current || order > current.order) {
+          latest.set(stageRun.stage, { stageRun, order });
+        }
+      }
+    }
+    return new Map([...latest].map(([stage, entry]) => [stage, entry.stageRun]));
+  }, [pipelines.data]);
+
   if (requirement.isLoading) {
     return <Skeleton className="h-64 w-full" />;
   }
@@ -191,7 +235,23 @@ export function RequirementDetailPage() {
   }
 
   const currentVersion = versions.data?.[0];
-  const stageMap = new Map((shownPipeline?.stages ?? []).map((stage) => [stage.stage, stage]));
+  const isSkillRun = shownPipeline?.kind === "skill";
+  const stageMap = latestCodeStageRuns;
+  const stageEntries = isSkillRun
+    ? [...(shownPipeline?.stages ?? [])]
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .map((stageRun) => ({
+          key: stageRun.stage,
+          title: stageRun.title || stageRun.stage,
+          stageRun,
+          stageRuns: runsByStage.get(stageRun.stage) ?? [],
+        }))
+    : STAGES.map((stage) => ({
+        key: stage,
+        title: t(`stages.${stage}`),
+        stageRun: stageMap.get(stage),
+        stageRuns: runsByStage.get(stage) ?? [],
+      }));
 
   return (
     <div className="space-y-6">
@@ -241,23 +301,56 @@ export function RequirementDetailPage() {
             <p className="mt-2 text-xs text-muted-foreground">{t("requirement.deliveredHint")}</p>
           ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {delivered ? (
             <Badge variant="success">{t("requirement.delivered")}</Badge>
           ) : (
-            <Button
-              disabled={active || Boolean(awaiting) || startPipeline.isPending}
-              onClick={() => startPipeline.mutate({ auto: true })}
-            >
-              <CirclePlay className="size-4" /> {t("requirement.runFull")}
-            </Button>
+            <>
+              {skillTemplates.length > 0 ? (
+                <Select
+                  aria-label={t("requirement.template")}
+                  className="w-56"
+                  value={selectedTemplate}
+                  onChange={(event) => setSelectedTemplate(event.target.value)}
+                  disabled={
+                    active ||
+                    Boolean(awaiting) ||
+                    startPipeline.isPending ||
+                    startSkillPipeline.isPending
+                  }
+                >
+                  <option value="">{t("requirement.codePipeline")}</option>
+                  {skillTemplates.map((template) => (
+                    <option key={template.name} value={template.name}>
+                      {template.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+              <Button
+                disabled={
+                  active ||
+                  Boolean(awaiting) ||
+                  startPipeline.isPending ||
+                  startSkillPipeline.isPending
+                }
+                onClick={() =>
+                  selectedTemplate
+                    ? startSkillPipeline.mutate(selectedTemplate)
+                    : startPipeline.mutate({ auto: true })
+                }
+              >
+                <CirclePlay className="size-4" />{" "}
+                {selectedTemplate ? t("requirement.runSkillPipeline") : t("requirement.runFull")}
+              </Button>
+            </>
           )}
           {active ? (
             <Button variant="outline" onClick={() => cancelPipeline.mutate()}>
               <Square className="size-4" /> {t("requirement.cancelPipeline")}
             </Button>
           ) : null}
-          {awaiting ? (
+          {mergeCandidate ? (
             <>
               <Button onClick={() => setMergeOpen(true)}>
                 <GitMerge className="size-4" /> {t("requirement.mergePr")}
@@ -347,7 +440,7 @@ export function RequirementDetailPage() {
 
       {tab === "pipeline" ? (
         <div className="space-y-6">
-          {awaiting ? (
+          {mergeCandidate ? (
             <Card className="border-blue-500/40 bg-blue-500/5">
               <CardHeader>
                 <CardTitle>{t("requirement.awaitingMerge")}</CardTitle>
@@ -372,34 +465,55 @@ export function RequirementDetailPage() {
                 <CardTitle>{t("requirement.pipeline")}</CardTitle>
                 <CardDescription>
                   {shownPipeline
-                    ? `${t(`status.${shownPipeline.status}`, { defaultValue: shownPipeline.status })} · ${formatDate(shownPipeline.created_at)} · ${t("requirement.totalCost", { cost: shownPipeline.total_cost_usd.toFixed(4) })}`
+                    ? [
+                        t(`status.${shownPipeline.status}`, {
+                          defaultValue: shownPipeline.status,
+                        }),
+                        shownPipeline.kind === "skill" && shownPipeline.template
+                          ? `${t("requirement.template")}: ${shownPipeline.template}`
+                          : null,
+                        formatDate(shownPipeline.created_at),
+                        t("requirement.totalCost", {
+                          cost: shownPipeline.total_cost_usd.toFixed(4),
+                        }),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
                     : t("requirement.noPipeline")}
                 </CardDescription>
               </div>
-              {shownPipeline ? <StatusBadge status={shownPipeline.status} /> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {shownPipeline?.commit_sha && project.data ? (
+                  <a
+                    className="font-mono text-xs text-blue-600 hover:underline dark:text-blue-400"
+                    href={`${project.data.repo_url}/commit/${shownPipeline.commit_sha}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("requirement.commit")} {shownPipeline.commit_sha.slice(0, 8)}
+                  </a>
+                ) : null}
+                {shownPipeline ? <StatusBadge status={shownPipeline.status} /> : null}
+              </div>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {STAGES.map((stage, index) => {
-                  const stageRun = stageMap.get(stage);
-                  const stageRuns = runsByStage.get(stage) ?? [];
+                {stageEntries.map(({ key, title, stageRun, stageRuns }, index) => {
                   const run = stageRuns[0];
                   return (
-                    <div key={stage} className="rounded-lg border p-3">
+                    <div key={key} className="rounded-lg border p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-medium">
                           {index + 1}
                         </span>
-                        <span className="min-w-0 flex-1 font-medium">{t(`stages.${stage}`)}</span>
+                        <span className="min-w-0 flex-1 font-medium">{title}</span>
                         <StatusBadge status={stageRun?.status ?? "pending"} />
-                        {!delivered ? (
+                        {!delivered && !isSkillRun ? (
                           <Button
                             variant="ghost"
                             size="sm"
                             disabled={active || Boolean(awaiting) || startPipeline.isPending}
-                            onClick={() =>
-                              startPipeline.mutate({ startStage: stage, auto: false })
-                            }
+                            onClick={() => startPipeline.mutate({ startStage: key, auto: false })}
                           >
                             {t("requirement.runStage")}
                           </Button>
@@ -466,6 +580,14 @@ export function RequirementDetailPage() {
               (artifacts.data ?? []).map((artifact) => (
                 <details key={artifact.id} className="rounded-lg border p-4">
                   <summary className="cursor-pointer">
+                    <Badge
+                      variant={artifact.kind === "report" ? "info" : "secondary"}
+                      className="mr-2"
+                    >
+                      {t(`requirement.artifactKinds.${artifact.kind}`, {
+                        defaultValue: artifact.kind,
+                      })}
+                    </Badge>
                     <span className="font-medium">{artifact.title || artifact.kind}</span>
                     <span className="ml-2 font-mono text-xs text-muted-foreground">
                       {artifact.path}

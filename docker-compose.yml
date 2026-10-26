@@ -19,7 +19,7 @@ services:
       POSTGRES_PASSWORD: ${AURA_POSTGRES_PASSWORD:-aura}
       POSTGRES_DB: aura
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${AURA_POSTGRES_PORT:-5533}:5432"
     volumes:
       - aura_pg_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
@@ -39,7 +39,7 @@ services:
       - "--listen=8081"
       - "--skip-open"
     ports:
-      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:${AURA_DB_ADMIN_PORT:-8181}:8081"
     depends_on:
       db:
         condition: service_healthy
@@ -56,9 +56,9 @@ services:
       GITEA__database__NAME: gitea
       GITEA__database__USER: aura
       GITEA__database__PASSWD: ${AURA_POSTGRES_PASSWORD:-aura}
-      GITEA__server__ROOT_URL: http://localhost:3000/
+      GITEA__server__ROOT_URL: http://localhost:${AURA_GITEA_HTTP_PORT:-3100}/
       GITEA__server__HTTP_PORT: "3000"
-      GITEA__server__SSH_PORT: "2222"
+      GITEA__server__SSH_PORT: "${AURA_GITEA_SSH_PORT:-2322}"
       GITEA__server__SSH_LISTEN_PORT: "2223"
       GITEA__server__START_SSH_SERVER: "true"
       GITEA__security__INSTALL_LOCK: "true"
@@ -71,8 +71,8 @@ services:
       GITEA__session__PROVIDER: file
       GITEA__session__PROVIDER_CONFIG: /data/gitea/sessions
     ports:
-      - "127.0.0.1:3000:3000"
-      - "127.0.0.1:2222:2223"
+      - "127.0.0.1:${AURA_GITEA_HTTP_PORT:-3100}:3000"
+      - "127.0.0.1:${AURA_GITEA_SSH_PORT:-2322}:2223"
     volumes:
       - aura_gitea_data:/data
     depends_on:

@@ -9,6 +9,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# shellcheck source=ports.sh
+source "$ROOT/scripts/ports.sh"
+
 PID_DIR="$ROOT/var/pids"
 LOG_DIR="$ROOT/var/logs"
 mkdir -p "$PID_DIR" "$LOG_DIR"
@@ -52,16 +55,16 @@ start_backend() {
     cd "$ROOT/backend"
     if [[ -x "$ROOT/backend/.venv/bin/uvicorn" ]]; then
       # Start the real process, not the uv wrapper: the PID file must point at
-      # uvicorn so stop/restart cannot leave an orphan holding port 8000.
-      nohup "$ROOT/backend/.venv/bin/uvicorn" aura.main:app --host 127.0.0.1 --port 8000 \
-        >>"$BACKEND_LOG" 2>&1 &
+      # uvicorn so stop/restart cannot leave an orphan holding the backend port.
+      nohup "$ROOT/backend/.venv/bin/uvicorn" aura.main:app --host 127.0.0.1 \
+        --port "$AURA_BACKEND_PORT" >>"$BACKEND_LOG" 2>&1 &
     else
-      nohup uv run uvicorn aura.main:app --host 127.0.0.1 --port 8000 \
-        >>"$BACKEND_LOG" 2>&1 &
+      nohup uv run uvicorn aura.main:app --host 127.0.0.1 \
+        --port "$AURA_BACKEND_PORT" >>"$BACKEND_LOG" 2>&1 &
     fi
     echo $! >"$BACKEND_PID"
   )
-  wait_http "http://127.0.0.1:8000/api/health" "backend" || true
+  wait_http "http://127.0.0.1:$AURA_BACKEND_PORT/api/health" "backend" || true
 }
 
 start_frontend() {
@@ -73,14 +76,14 @@ start_frontend() {
   (
     cd "$ROOT/frontend"
     if [[ -x "$ROOT/frontend/node_modules/.bin/vite" ]]; then
-      nohup "$ROOT/frontend/node_modules/.bin/vite" --host 127.0.0.1 --port 5173 \
-        >>"$FRONTEND_LOG" 2>&1 &
+      nohup "$ROOT/frontend/node_modules/.bin/vite" --host 127.0.0.1 \
+        --port "$AURA_FRONTEND_PORT" >>"$FRONTEND_LOG" 2>&1 &
     else
-      nohup pnpm dev --host 127.0.0.1 --port 5173 >>"$FRONTEND_LOG" 2>&1 &
+      nohup pnpm dev --host 127.0.0.1 --port "$AURA_FRONTEND_PORT" >>"$FRONTEND_LOG" 2>&1 &
     fi
     echo $! >"$FRONTEND_PID"
   )
-  wait_http "http://127.0.0.1:5173" "frontend" || true
+  wait_http "http://127.0.0.1:$AURA_FRONTEND_PORT" "frontend" || true
 }
 
 stop_one() {
@@ -117,15 +120,15 @@ case "${1:-start}" in
   start)
     start_backend
     start_frontend
-    printf '[aura] UI: http://127.0.0.1:5173\n'
+    printf '[aura] UI: http://127.0.0.1:%s\n' "$AURA_FRONTEND_PORT"
     ;;
   stop)
     stop_one "$FRONTEND_PID" frontend
     stop_one "$BACKEND_PID" backend
     ;;
   status)
-    status_one "$BACKEND_PID" backend "http://127.0.0.1:8000/api/health"
-    status_one "$FRONTEND_PID" frontend "http://127.0.0.1:5173"
+    status_one "$BACKEND_PID" backend "http://127.0.0.1:$AURA_BACKEND_PORT/api/health"
+    status_one "$FRONTEND_PID" frontend "http://127.0.0.1:$AURA_FRONTEND_PORT"
     ;;
   restart)
     "$0" stop

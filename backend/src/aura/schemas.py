@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aura.config import default_ragflow_url
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -256,6 +258,7 @@ class StageRunOut(ORMModel):
     id: str
     pipeline_run_id: str
     stage: str
+    title: str = ""
     status: str
     agent_profile_id: str | None = None
     agent_run_id: str | None = None
@@ -274,6 +277,9 @@ class PipelineRunOut(ORMModel):
     requirement_id: str
     status: str
     current_stage: str | None = None
+    kind: str = "code"
+    template: str | None = None
+    commit_sha: str | None = None
     auto_mode: bool
     error: str | None = None
     total_cost_usd: float = 0.0
@@ -282,6 +288,67 @@ class PipelineRunOut(ORMModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     stages: list[StageRunOut] = Field(default_factory=list)
+
+
+class SkillPipelineStart(BaseModel):
+    template: str = Field(min_length=1, max_length=64)
+
+
+class PipelineTemplateStepOut(BaseModel):
+    name: str
+    title: str
+    skill: str
+    deliverable: str
+
+
+class PipelineTemplateOut(BaseModel):
+    name: str
+    description: str = ""
+    runner: str = "cliver"
+    tools: str = "read-only"
+    mcp: str = "none"
+    commit: bool = True
+    result_status: str = "reported"
+    steps: list[PipelineTemplateStepOut] = Field(default_factory=list)
+    source: str = "builtin"
+    valid: bool = True
+    error: str | None = None
+
+
+class PipelineTemplateDetail(PipelineTemplateOut):
+    content: str
+    notes: str = ""
+
+
+class PipelineTemplateStepIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60)
+    title: str = Field(min_length=1, max_length=200)
+    skill: str = Field(min_length=1, max_length=150)
+    deliverable: str = Field(min_length=1, max_length=300)
+
+
+class PipelineTemplateDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(min_length=1, max_length=1000)
+    runner: str = "cliver"
+    tools: str = "read-only"
+    mcp: str = "none"
+    commit: bool = True
+    result_status: str = "reported"
+    notes: str = Field(default="", max_length=8000)
+    steps: list[PipelineTemplateStepIn] = Field(min_length=1, max_length=12)
+
+
+class PipelineTemplateCreate(PipelineTemplateDefinition):
+    pass
+
+
+class PipelineTemplateUpdate(PipelineTemplateDefinition):
+    pass
 
 
 class PipelineStart(BaseModel):
@@ -385,7 +452,7 @@ class GitIdentityRequest(BaseModel):
 
 
 class RagflowConfigRequest(BaseModel):
-    url: str = Field(default="http://127.0.0.1:9380", min_length=8, max_length=500)
+    url: str = Field(default_factory=default_ragflow_url, min_length=8, max_length=500)
     api_key: str = ""
     auto_create: bool = True
     account_email: str = ""

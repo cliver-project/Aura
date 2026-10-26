@@ -9,11 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.db import get_session
-from aura.models import AgentEvent, AgentRun
+from aura.models import AgentEvent, AgentRun, PipelineRun, StageRun
 from aura.schemas import AgentEventOut, AgentRunOut
 from aura.services.claude_runner import ClaudeRunner
 from aura.services.pricing import agent_cost, prices_from_runtime, total_tokens
 from aura.services.settings_service import SettingsService
+from aura.services.skill_pipelines import skill_engine
 
 router = APIRouter(prefix="/api/agent-runs", tags=["runs"])
 
@@ -84,6 +85,14 @@ async def cancel(
     run = await session.get(AgentRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
-    ClaudeRunner.cancel(run_id)
+    parent: PipelineRun | None = None
+    if run.stage_run_id:
+        stage = await session.get(StageRun, run.stage_run_id)
+        if stage is not None:
+            parent = await session.get(PipelineRun, stage.pipeline_run_id)
+    if parent is not None and parent.kind == "skill":
+        await skill_engine.cancel(session, parent.id)
+    else:
+        ClaudeRunner.cancel(run_id)
     runtime = await SettingsService.effective_raw(session)
     return _to_out(run, prices_from_runtime(runtime))

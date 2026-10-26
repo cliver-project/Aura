@@ -20,7 +20,8 @@ services:
         soft: 65535
         hard: 65535
     # Standalone MCP listener, configured in service_conf.yaml.template.
-    # Aura connects to http://127.0.0.1:9382/sse with the tenant API key.
+    # Aura connects to the host-published MCP port (9382 + AURA_PORT_OFFSET;
+    # 9482 by default) with the tenant API key.
 
     # Example configuration to start Admin server:
     command:
@@ -40,6 +41,11 @@ services:
       # - ./nginx/nginx.conf:/etc/nginx/nginx.conf
       - ./service_conf.yaml.template:/ragflow/conf/service_conf.yaml.template
       - ./entrypoint.sh:/ragflow/entrypoint.sh
+      # v1.0.0-rc2's user login page base64-encodes the password before RSA,
+      # while the Go API expects RSA over the raw password (the admin server
+      # expects base64). Patch the bundled chunks so the web UI can log in.
+      - ./web-patch/index-BXfd0q0W.js:/ragflow/web/dist/chunk/js/index-BXfd0q0W.js:ro
+      - ./web-patch/index-DFY9nMxZ.js:/ragflow/web/dist/chunk/js/index-DFY9nMxZ.js:ro
       # - ${RAGFLOW_SSH_KNOWN_HOSTS:-${HOME}/.ssh/known_hosts}:${SSH_KNOWN_HOSTS:-/etc/ragflow/ssh_known_hosts}:ro
     env_file: .env
     # Route the Go services' cache/queue backend to the separate Kvrocks service.

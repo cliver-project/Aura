@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.config import get_settings
+from aura.config import default_ragflow_url, get_settings
 from aura.models import AppSetting
 from aura.schemas import (
     GiteaIdentityRequest,
@@ -35,7 +35,6 @@ from aura.services.ragflow import RagflowClient, RagflowError
 from aura.services.settings_service import SettingsService
 
 ONBOARDING_KEY = "onboarding_completed"
-DEFAULT_RAGFLOW_URL = "http://127.0.0.1:9380"
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,38}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PREFERRED_KEYS = ("id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub")
@@ -268,7 +267,7 @@ async def _gitea_user_info(client, username: str) -> tuple[OnboardingGiteaInfo, 
 
 async def _ragflow_info(runtime: dict) -> OnboardingRagflowInfo:
     settings = get_settings()
-    url = str(runtime.get("ragflow_url") or DEFAULT_RAGFLOW_URL).rstrip("/")
+    url = str(runtime.get("ragflow_url") or default_ragflow_url()).rstrip("/")
     key = str(runtime.get("ragflow_api_key") or "")
     suggested_email = suggest_identity().email
     account_email = str(runtime.get("ragflow_account_email") or suggested_email)
