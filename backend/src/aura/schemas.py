@@ -211,6 +211,39 @@ class McpOut(ORMModel):
     updated_at: datetime
 
 
+# --- exports ----------------------------------------------------------------
+
+
+class ExportRecipeOut(BaseModel):
+    name: str
+    version: str
+    description: str = ""
+    source: str
+    skill_name: str
+    target: dict[str, Any]
+    mcp_servers: list[str]
+    knowledge: list[str]
+    valid: bool = True
+    error: str | None = None
+
+
+class ExportRequest(BaseModel):
+    recipe: str = Field(min_length=1, max_length=64)
+
+
+class ExportBundleOut(BaseModel):
+    id: str
+    name: str
+    version: str
+    status: str
+    sha256: str = ""
+    download_url: str = ""
+    manifest: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
 # --- skills -----------------------------------------------------------------
 
 
