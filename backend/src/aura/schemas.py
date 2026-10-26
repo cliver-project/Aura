@@ -167,6 +167,11 @@ class McpCreate(BaseModel):
     url: str = ""
     headers: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    source_type: str = ""
+    source_url: str = ""
+    version: str = ""
+    license: str = ""
+    health_check: dict[str, Any] = Field(default_factory=dict)
 
 
 class McpUpdate(BaseModel):
@@ -179,6 +184,11 @@ class McpUpdate(BaseModel):
     url: str | None = None
     headers: dict[str, str] | None = None
     enabled: bool | None = None
+    source_type: str | None = None
+    source_url: str | None = None
+    version: str | None = None
+    license: str | None = None
+    health_check: dict[str, Any] | None = None
 
 
 class McpOut(ORMModel):
@@ -192,6 +202,11 @@ class McpOut(ORMModel):
     url: str
     headers: dict[str, str]
     enabled: bool
+    source_type: str = ""
+    source_url: str = ""
+    version: str = ""
+    license: str = ""
+    health_check: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 

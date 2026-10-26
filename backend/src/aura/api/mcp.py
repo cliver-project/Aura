@@ -15,6 +15,9 @@ from aura.services.mcp_service import masked_server
 
 router = APIRouter(prefix="/api/mcp-servers", tags=["mcp"])
 
+SOURCE_TYPES = {"", "open-source", "custom", "external"}
+SOURCE_TYPE_DETAIL = "source_type must be empty, open-source, custom, or external"
+
 
 def _to_out(server: McpServer) -> McpOut:
     return McpOut(**masked_server(server))
@@ -33,6 +36,8 @@ async def create_server(
 ) -> McpOut:
     if payload.transport not in {"stdio", "http", "sse"}:
         raise HTTPException(status_code=422, detail="Transport must be stdio, http, or sse")
+    if payload.source_type not in SOURCE_TYPES:
+        raise HTTPException(status_code=422, detail=SOURCE_TYPE_DETAIL)
     existing = await session.execute(select(McpServer).where(McpServer.name == payload.name))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail="MCP server name already exists")
@@ -55,6 +60,8 @@ async def update_server(
     updates: dict[str, Any] = payload.model_dump(exclude_unset=True)
     if updates.get("transport") and updates["transport"] not in {"stdio", "http", "sse"}:
         raise HTTPException(status_code=422, detail="Transport must be stdio, http, or sse")
+    if "source_type" in updates and updates["source_type"] not in SOURCE_TYPES:
+        raise HTTPException(status_code=422, detail=SOURCE_TYPE_DETAIL)
     for field in ("env", "headers"):
         if updates.get(field):
             existing = dict(getattr(server, field) or {})

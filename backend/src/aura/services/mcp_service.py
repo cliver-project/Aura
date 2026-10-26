@@ -37,6 +37,12 @@ def masked_server(server: McpServer) -> dict[str, Any]:
         "url": server.url,
         "headers": mask_mapping(dict(server.headers or {})),
         "enabled": server.enabled,
+        # Provenance is descriptive metadata, not credentials: never mask it.
+        "source_type": server.source_type,
+        "source_url": server.source_url,
+        "version": server.version,
+        "license": server.license,
+        "health_check": dict(server.health_check or {}),
         "created_at": server.created_at,
         "updated_at": server.updated_at,
     }

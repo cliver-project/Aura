@@ -11,6 +11,17 @@ RAGFLOW_MCP_NAME = "ragflow"
 RAGFLOW_MCP_URL = "{{ragflow_mcp_url}}"
 RAGFLOW_MCP_HEADERS = {"api_key": "{{ragflow_api_key}}"}
 LEGACY_RAGFLOW_MCP_URL = "{{ragflow_url}}/api/v1/mcp"
+DOCLING_MCP_NAME = "docling"
+DOCLING_MCP_VERSION = "2.2.1"
+DOCLING_MCP_ARGS = ["--from", "docling-mcp[local]==2.2.1", "docling-mcp-server", "--transport", "stdio"]
+DOCLING_MCP_ENV = {"DOCLING_MCP_CONVERSION_MODE": "local"}
+DOCLING_MCP_SOURCE_URL = "https://github.com/docling-project/docling-mcp"
+DOCLING_MCP_LICENSE = "MIT"
+DOCLING_MCP_HEALTH_CHECK = {
+    "description": "Convert a one-page fixture PDF and export its Markdown.",
+    "tool": "convert_document_into_docling_document",
+    "expected": "a document_key is returned, then Markdown is exported",
+}
 KNOWLEDGE_SKILL = "knowledge-base"
 KNOWLEDGE_DEFAULTS_KEY = "knowledge_defaults_applied"
 KNOWLEDGE_ROLE_KEYS = frozenset(
@@ -189,29 +200,56 @@ DEFAULT_AGENTS: list[dict[str, object]] = [
 
 
 async def seed_default_mcp_servers(session: AsyncSession) -> McpServer | None:
-    """Create the built-in RAGFlow MCP server row if it is missing."""
-    existing = (
-        await session.execute(select(McpServer).where(McpServer.name == RAGFLOW_MCP_NAME))
-    ).scalar_one_or_none()
-    if existing is not None:
-        if existing.url in ("", LEGACY_RAGFLOW_MCP_URL):
-            existing.url = RAGFLOW_MCP_URL
-            existing.transport = "sse"
-            existing.headers = dict(RAGFLOW_MCP_HEADERS)
-            await session.commit()
-        return existing
-    server = McpServer(
-        name=RAGFLOW_MCP_NAME,
-        description="RAGFlow knowledge base retrieval, configured from Aura settings.",
-        transport="sse",
-        url=RAGFLOW_MCP_URL,
-        headers=dict(RAGFLOW_MCP_HEADERS),
-        enabled=True,
-    )
-    session.add(server)
-    await session.commit()
-    await session.refresh(server)
-    return server
+    """Create the built-in RAGFlow and Docling MCP server rows if missing.
+
+    Returns the RAGFlow row because agent seeding links knowledge roles to it.
+    Existing rows are never overwritten, except the legacy RAGFlow URL/header repair.
+    """
+    servers = {
+        server.name: server
+        for server in (await session.execute(select(McpServer))).scalars().all()
+    }
+
+    ragflow = servers.get(RAGFLOW_MCP_NAME)
+    if ragflow is None:
+        ragflow = McpServer(
+            name=RAGFLOW_MCP_NAME,
+            description="RAGFlow knowledge base retrieval, configured from Aura settings.",
+            transport="sse",
+            url=RAGFLOW_MCP_URL,
+            headers=dict(RAGFLOW_MCP_HEADERS),
+            enabled=True,
+        )
+        session.add(ragflow)
+        await session.commit()
+        await session.refresh(ragflow)
+        servers[RAGFLOW_MCP_NAME] = ragflow
+    elif ragflow.url in ("", LEGACY_RAGFLOW_MCP_URL):
+        ragflow.url = RAGFLOW_MCP_URL
+        ragflow.transport = "sse"
+        ragflow.headers = dict(RAGFLOW_MCP_HEADERS)
+        await session.commit()
+
+    if DOCLING_MCP_NAME not in servers:
+        docling = McpServer(
+            name=DOCLING_MCP_NAME,
+            description="Docling document conversion to Markdown, run locally over stdio.",
+            transport="stdio",
+            command="uvx",
+            args=list(DOCLING_MCP_ARGS),
+            env=dict(DOCLING_MCP_ENV),
+            enabled=True,
+            source_type="open-source",
+            source_url=DOCLING_MCP_SOURCE_URL,
+            version=DOCLING_MCP_VERSION,
+            license=DOCLING_MCP_LICENSE,
+            health_check=dict(DOCLING_MCP_HEALTH_CHECK),
+        )
+        session.add(docling)
+        await session.commit()
+        await session.refresh(docling)
+
+    return ragflow
 
 
 async def seed_default_agents(session: AsyncSession) -> None:
