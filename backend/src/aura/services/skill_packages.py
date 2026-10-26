@@ -1,15 +1,18 @@
 """Export recipe resolution and package assembly.
 
 A recipe declares what a harness export contains. Built-in recipes live under
-``bundles/<name>``; owner-private recipes live under ``var/bundles/<name>`` and
-override a built-in recipe with the same directory name, even when the private
-copy is malformed. Assembly, export orchestration, and recording arrive in
-later tasks; this module currently owns resolution and listing.
+``bundles/<name>``; owner-private recipes live under ``var/bundles/<name>`` and,
+when their ``recipe.json`` exists, override a built-in recipe with the same
+directory name even if the private copy is malformed. A private directory
+without ``recipe.json`` is not a recipe and does not shadow a built-in one.
+Assembly, export orchestration, and recording arrive in later tasks; this module
+currently owns resolution and listing.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -230,7 +233,8 @@ class SkillPackagesService:
         """Resolve a recipe by directory name, preferring the private root."""
         if not NAME_RE.fullmatch(name):
             raise KeyError(f"Invalid recipe name: {name}")
-        if (self.private_bundles_dir / name).is_dir():
+        # Match list_recipes: only a directory with recipe.json is a private recipe.
+        if os.path.lexists(self.private_bundles_dir / name / "recipe.json"):
             return self._load_recipe(name, self.private_bundles_dir, SOURCE_PRIVATE)
         if (self.bundles_dir / name).is_dir():
             return self._load_recipe(name, self.bundles_dir, SOURCE_BUILTIN)

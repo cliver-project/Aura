@@ -113,6 +113,26 @@ def test_malformed_private_recipe_overrides_builtin(tmp_path: Path) -> None:
         service.resolve_recipe("demo")
 
 
+def test_resolve_recipe_bare_private_directory_does_not_shadow_builtin(tmp_path: Path) -> None:
+    builtin = make_bundle(tmp_path / "bundles", "demo", version="0.1.0")
+    (tmp_path / "var/bundles/demo").mkdir(parents=True)
+    service = make_service(tmp_path)
+    views = service.list_recipes()
+    assert [(v["name"], v["version"], v["source"], v["valid"]) for v in views] == [
+        ("demo", "0.1.0", "builtin", True)
+    ]
+    recipe = service.resolve_recipe("demo")
+    assert recipe.source == "builtin"
+    assert recipe.root == builtin
+
+
+def test_resolve_recipe_bare_private_directory_without_builtin_is_missing(tmp_path: Path) -> None:
+    (tmp_path / "var/bundles/demo").mkdir(parents=True)
+    service = make_service(tmp_path)
+    with pytest.raises(KeyError, match="Recipe not found"):
+        service.resolve_recipe("demo")
+
+
 def test_resolve_recipe_missing_raises_key_error(tmp_path: Path) -> None:
     service = make_service(tmp_path)
     with pytest.raises(KeyError, match="Recipe not found"):
