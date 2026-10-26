@@ -4,9 +4,8 @@ A recipe declares what a harness export contains. Built-in recipes live under
 ``bundles/<name>``; owner-private recipes live under ``var/bundles/<name>``.
 A directory counts as a recipe only when it contains ``recipe.json``; an
 existing private recipe overrides a built-in recipe with the same directory name
-even if the private copy is malformed. This module owns resolution, listing, and
-deterministic package assembly; export orchestration and recording arrive in
-later tasks.
+even if the private copy is malformed. This module owns resolution, listing,
+deterministic package assembly, and export orchestration and recording.
 """
 
 from __future__ import annotations
@@ -28,9 +27,11 @@ from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.config import LOCAL_HOSTNAMES, REPO_ROOT, get_settings
-from aura.models import McpServer
+from aura.models import ExportBundle, McpServer, new_id, utcnow
 from aura.services.mcp_service import SECRET_MARKERS
 
 NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
@@ -436,6 +437,38 @@ def _normalized_transport(server: McpServer) -> str:
             f"MCP server '{server.name}' has unsupported transport {transport!r}"
         )
     return normalized
+
+
+def _check_servers(recipe: Recipe, servers: list[McpServer]) -> list[McpServer]:
+    """Validate every recipe server, naming all offenders in one error.
+
+    Servers are returned in recipe order. Missing, disabled, unprovenanced, and
+    SSE servers are reported together so one export attempt reveals every
+    problem instead of stopping at the first one.
+    """
+    available = {server.name: server for server in servers}
+    selected: list[McpServer] = []
+    problems: list[str] = []
+    for name in recipe.mcp_servers:
+        server = available.get(name)
+        if server is None:
+            problems.append(f"MCP server '{name}' is missing")
+            continue
+        issues: list[str] = []
+        if server.enabled is not None and not server.enabled:
+            issues.append("is disabled")
+        for field in ("source_type", "source_url", "version", "license", "health_check"):
+            if _is_blank(getattr(server, field, None)):
+                issues.append(f"is missing provenance field '{field}'")
+        if str(server.transport or "").strip().lower() == "sse":
+            issues.append("uses SSE, which is not supported")
+        if issues:
+            problems.append(f"MCP server '{name}' " + "; ".join(issues))
+        else:
+            selected.append(server)
+    if problems:
+        raise PackageError("; ".join(problems))
+    return selected
 
 
 def _validated_args(server: McpServer) -> list[str]:
@@ -979,6 +1012,58 @@ class SkillPackagesService:
             raise PackageError(f"package assembly failed: {exc}") from exc
         finally:
             shutil.rmtree(tmp_root, ignore_errors=True)
+
+    async def export(self, session: AsyncSession, recipe_name: str) -> ExportBundle:
+        """Build and record one export bundle for a recipe.
+
+        An unknown recipe raises ``KeyError`` before any row is recorded. Any
+        check or build failure records a ``failed`` row and re-raises so the
+        caller sees the original error.
+        """
+        recipe = self.resolve_recipe(recipe_name)
+        result = await session.execute(
+            select(McpServer).where(McpServer.name.in_(recipe.mcp_servers))
+        )
+        available = {server.name: server for server in result.scalars().all()}
+        servers = [available[name] for name in recipe.mcp_servers if name in available]
+        bundle_id = new_id()
+        started_at = utcnow()
+        try:
+            checked = _check_servers(recipe, servers)
+            build = self.build(recipe, checked, bundle_id)
+        except Exception as exc:
+            session.add(
+                ExportBundle(
+                    id=bundle_id,
+                    name=recipe.name,
+                    version=recipe.version,
+                    status="failed",
+                    path="",
+                    sha256="",
+                    manifest={},
+                    error=str(exc),
+                    created_at=started_at,
+                    finished_at=utcnow(),
+                )
+            )
+            await session.commit()
+            raise
+        row = ExportBundle(
+            id=bundle_id,
+            name=recipe.name,
+            version=recipe.version,
+            status="succeeded",
+            path=str(build.zip_path.relative_to(self.exports_dir)),
+            sha256=build.sha256,
+            manifest=build.manifest,
+            error=None,
+            created_at=started_at,
+            finished_at=utcnow(),
+        )
+        session.add(row)
+        await session.commit()
+        await session.refresh(row)
+        return row
 
     def _copy_skill(self, recipe: Recipe, package_dir: Path) -> None:
         skill_source = _resolve_inside(recipe.skill_source, recipe.root, "skill source")

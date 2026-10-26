@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from aura.config import get_settings
-from aura.models import McpServer
+from aura.models import ExportBundle, McpServer
 from aura.services.skill_packages import (
     PackageError,
     Recipe,
@@ -1133,3 +1133,192 @@ def test_builtin_package_builds_and_passes_packaged_checker(tmp_path: Path) -> N
     assert provenance["knowledge"][0]["name"] == "amazon-us-eu-apparel"
     assert build.manifest["package"] == "product-attribute-structuring"
     assert build.manifest["max_sensitivity"] == "internal"
+
+
+class _ExportResult:
+    def __init__(self, rows: list[McpServer]) -> None:
+        self._rows = rows
+
+    def scalars(self) -> _ExportResult:
+        return self
+
+    def all(self) -> list[McpServer]:
+        return list(self._rows)
+
+
+class _ExportSession:
+    """Record export rows without a database; no Docker required."""
+
+    def __init__(self, servers: list[McpServer] | None = None) -> None:
+        self.servers = list(servers or [])
+        self.added: list[Any] = []
+        self.commits = 0
+        self.statements: list[Any] = []
+
+    async def execute(self, statement: Any) -> _ExportResult:
+        self.statements.append(statement)
+        entity = statement.column_descriptions[0].get("entity")
+        return _ExportResult(
+            [
+                row
+                for row in self.servers
+                if entity is not None and isinstance(row, entity)
+            ]
+        )
+
+    def add(self, row: Any) -> None:
+        self.added.append(row)
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+    async def refresh(self, row: Any) -> None:
+        return None
+
+
+def make_export_session(
+    tmp_path: Path,
+    *,
+    servers: list[McpServer] | None = None,
+    **server_overrides: Any,
+) -> tuple[SkillPackagesService, _ExportSession]:
+    """Create an export service over a demo recipe plus a recording session."""
+    service = make_service(tmp_path)
+    make_export_bundle(service.bundles_dir)
+    if servers is None:
+        servers = [make_export_server(**server_overrides)]
+    return service, _ExportSession(servers)
+
+
+async def test_successful_export_records_bundle(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path)
+    row = await service.export(session, DEMO_SKILL)
+    assert isinstance(row, ExportBundle)
+    assert row.status == "succeeded"
+    assert row.path.endswith(".zip")
+    assert row.sha256
+    assert row.manifest["package"] == DEMO_SKILL
+    assert row.error is None
+    assert row.created_at is not None
+    assert row.finished_at is not None
+    assert session.added == [row]
+    assert session.commits == 1
+    assert (service.exports_dir / row.path).is_file()
+
+
+async def test_successful_export_stores_relative_zip_filename(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path)
+    row = await service.export(session, DEMO_SKILL)
+    assert row.path == f"{row.id}.zip"
+    assert Path(row.path).parent == Path(".")
+
+
+async def test_failed_export_records_failed_row(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path, servers=[])
+    with pytest.raises(PackageError, match="demo"):
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    assert "demo" in row.error
+    assert row.path == ""
+    assert row.sha256 == ""
+    assert row.manifest == {}
+    assert row.created_at is not None
+    assert row.finished_at is not None
+    assert session.commits == 1
+
+
+async def test_unknown_recipe_raises_key_error_and_adds_no_row(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path)
+    with pytest.raises(KeyError):
+        await service.export(session, "missing")
+    assert session.added == []
+    assert session.statements == []
+    assert session.commits == 0
+
+
+async def test_export_queries_only_recipe_server_names(tmp_path: Path) -> None:
+    service, session = make_export_session(
+        tmp_path,
+        servers=[
+            make_export_server(id="mcp-alpha", name="alpha"),
+            make_export_server(id="mcp-beta", name="beta"),
+            make_export_server(id="mcp-unrelated", name="unrelated"),
+        ],
+    )
+    payload = recipe_payload(DEMO_SKILL)
+    payload["mcp_servers"] = ["alpha", "beta"]
+    payload["knowledge"] = [KNOWLEDGE_NAME]
+    write_recipe(service.bundles_dir / DEMO_SKILL, payload)
+    row = await service.export(session, DEMO_SKILL)
+    assert row.status == "succeeded"
+    assert len(session.statements) == 1
+    params = session.statements[0].compile().params
+    selected = [value for value in params.values() if isinstance(value, list)]
+    assert selected == [["alpha", "beta"]]
+    assert {entry["name"] for entry in row.manifest["mcp_servers"]} == {"alpha", "beta"}
+
+
+async def test_export_fails_for_disabled_server(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path, enabled=False)
+    with pytest.raises(PackageError, match="disabled"):
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    assert "disabled" in row.error
+
+
+async def test_export_rejects_empty_health_check(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path, health_check={})
+    with pytest.raises(PackageError, match="health_check"):
+        await service.export(session, DEMO_SKILL)
+    assert session.added[-1].status == "failed"
+
+
+async def test_export_names_every_offending_server(tmp_path: Path) -> None:
+    service, session = make_export_session(
+        tmp_path,
+        servers=[
+            make_export_server(id="mcp-alpha", name="alpha", enabled=False),
+            make_export_server(id="mcp-beta", name="beta", license=""),
+        ],
+    )
+    payload = recipe_payload(DEMO_SKILL)
+    payload["mcp_servers"] = ["alpha", "beta"]
+    payload["knowledge"] = [KNOWLEDGE_NAME]
+    write_recipe(service.bundles_dir / DEMO_SKILL, payload)
+    with pytest.raises(PackageError) as excinfo:
+        await service.export(session, DEMO_SKILL)
+    message = str(excinfo.value)
+    assert "alpha" in message
+    assert "beta" in message
+    assert session.added[-1].status == "failed"
+
+
+async def test_failed_build_records_row_and_leaves_no_zip(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path)
+    (service.bundles_dir / DEMO_SKILL / "skill" / "scripts" / "check_package.py").write_text(
+        FAILING_CHECKER_STUB, encoding="utf-8"
+    )
+    with pytest.raises(PackageError, match="stub failure"):
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    assert "stub failure" in row.error
+    assert list(service.exports_dir.glob("*.zip")) == []
+
+
+async def test_unexpected_build_error_records_failed_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, session = make_export_session(tmp_path)
+
+    def explode(recipe: Recipe, servers: list[McpServer], bundle_id: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(service, "build", explode)
+    with pytest.raises(OSError, match="disk full"):
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    assert row.error == "disk full"
