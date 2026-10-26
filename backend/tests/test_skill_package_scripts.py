@@ -1,0 +1,504 @@
+"""Tests for the exported skill package scripts.
+
+Task 3 covers the shared envelope helpers (``package_lib.py``) and the
+standard-library JSON Schema reference validator (``validate.py``). Later
+tasks extend this module with the package structure checker tests.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO_ROOT / "bundles/product-attribute-structuring/skill/scripts"
+PACKAGE_LIB = SCRIPTS / "package_lib.py"
+
+
+def run_script(name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / name), *args],
+        capture_output=True, text=True, timeout=60,
+    )
+
+
+def write_json(path: Path, value: object) -> Path:
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def run_validator(schema: Path, instance: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return run_script(
+        "validate.py", "--schema", str(schema), "--input", str(instance), *extra
+    )
+
+
+def load_package_lib() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("package_lib", str(PACKAGE_LIB))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def step_result_schema() -> dict[str, Any]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://example.test/step-result.schema.json",
+        "title": "Step result",
+        "schema_version": "1.0",
+        "description": "Step result envelope used by the validator tests.",
+        "type": "object",
+        "properties": {
+            "schema_version": {"const": "1.0"},
+            "skill": {"type": "string", "minLength": 1},
+            "step": {"type": "string", "minLength": 1},
+            "status": {"enum": ["ok", "needs_review", "failed"]},
+            "data": {"type": "object"},
+            "artifacts": {"type": "array"},
+            "evidence": {"type": "array"},
+            "warnings": {"type": "array"},
+            "error": {"type": ["object", "null"]},
+        },
+        "required": [
+            "schema_version",
+            "skill",
+            "step",
+            "status",
+            "data",
+            "artifacts",
+            "evidence",
+            "warnings",
+            "error",
+        ],
+        "additionalProperties": False,
+    }
+
+
+def envelope(data: Any, **overrides: Any) -> dict[str, Any]:
+    value: dict[str, Any] = {
+        "schema_version": "1.0",
+        "skill": "product-attribute-structuring",
+        "step": "extract_attributes",
+        "status": "ok",
+        "data": data,
+        "artifacts": [],
+        "evidence": [],
+        "warnings": [],
+        "error": None,
+    }
+    value.update(overrides)
+    return value
+
+
+def test_validator_accepts_valid_data(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string", "minLength": 1}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    result = run_script(
+        "validate.py",
+        "--schema",
+        str(schema),
+        "--input",
+        str(write_json(tmp_path / "i.json", {"name": "x"})),
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["valid"] is True
+
+
+def test_validator_rejects_unknown_property_with_path(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "object", "properties": {}, "additionalProperties": False})
+    result = run_script(
+        "validate.py",
+        "--schema",
+        str(schema),
+        "--input",
+        str(write_json(tmp_path / "i.json", {"extra": 1})),
+    )
+    assert result.returncode == 1
+    errors = json.loads(result.stdout)["errors"]
+    assert errors[0]["path"] == "$.extra"
+
+
+def test_validator_fails_on_unsupported_keyword(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "object", "unevaluatedProperties": False})
+    result = run_script(
+        "validate.py",
+        "--schema",
+        str(schema),
+        "--input",
+        str(write_json(tmp_path / "i.json", {})),
+    )
+    assert result.returncode == 2
+    assert "Unsupported keyword" in result.stdout
+
+
+def test_validator_resolves_local_pointer_ref(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "$defs": {"name": {"type": "string", "minLength": 2}},
+        "type": "object",
+        "properties": {"name": {"$ref": "#/$defs/name"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", {"name": "ok"}))
+    assert valid.returncode == 0
+    assert json.loads(valid.stdout)["valid"] is True
+    invalid = run_validator(schema, write_json(tmp_path / "invalid.json", {"name": "x"}))
+    assert invalid.returncode == 1
+    assert json.loads(invalid.stdout)["errors"][0]["path"] == "$.name"
+
+
+def test_validator_resolves_relative_file_ref_pointer(tmp_path: Path) -> None:
+    write_json(tmp_path / "defs.json", {"$defs": {"count": {"type": "integer", "minimum": 1}}})
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {"count": {"$ref": "defs.json#/$defs/count"}},
+        "required": ["count"],
+        "additionalProperties": False,
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", {"count": 2}))
+    assert valid.returncode == 0
+    invalid = run_validator(schema, write_json(tmp_path / "invalid.json", {"count": 0}))
+    assert invalid.returncode == 1
+    assert json.loads(invalid.stdout)["errors"][0]["path"] == "$.count"
+
+
+def test_validator_resolves_whole_file_ref(tmp_path: Path) -> None:
+    write_json(tmp_path / "name.json", {"type": "string", "minLength": 1})
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {"name": {"$ref": "name.json"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    assert run_validator(schema, write_json(tmp_path / "valid.json", {"name": "x"})).returncode == 0
+    assert run_validator(schema, write_json(tmp_path / "invalid.json", {"name": ""})).returncode == 1
+
+
+def test_validator_enforces_enum_and_const(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {
+            "kind": {"enum": ["shirt", "dress"]},
+            "version": {"const": "1.0"},
+        },
+        "required": ["kind", "version"],
+        "additionalProperties": False,
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", {"kind": "shirt", "version": "1.0"}))
+    assert valid.returncode == 0
+    bad_kind = run_validator(schema, write_json(tmp_path / "kind.json", {"kind": "hat", "version": "1.0"}))
+    assert bad_kind.returncode == 1
+    assert json.loads(bad_kind.stdout)["errors"][0]["path"] == "$.kind"
+    bad_version = run_validator(schema, write_json(tmp_path / "version.json", {"kind": "shirt", "version": "2.0"}))
+    assert bad_version.returncode == 1
+    assert json.loads(bad_version.stdout)["errors"][0]["path"] == "$.version"
+
+
+def test_validator_enforces_combinators(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {
+            "one": {"oneOf": [{"type": "number"}, {"type": "integer"}]},
+            "any": {"anyOf": [{"type": "string", "minLength": 3}, {"type": "integer", "minimum": 5}]},
+            "all": {"allOf": [{"type": "string"}, {"minLength": 2}]},
+        },
+        "required": ["one", "any", "all"],
+        "additionalProperties": False,
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", {"one": 2.5, "any": "abc", "all": "ab"}))
+    assert valid.returncode == 0
+    both = run_validator(schema, write_json(tmp_path / "both.json", {"one": 3, "any": 6, "all": "ab"}))
+    assert both.returncode == 1
+    assert "oneOf" in both.stdout
+    neither = run_validator(schema, write_json(tmp_path / "neither.json", {"one": "x", "any": 6, "all": "ab"}))
+    assert neither.returncode == 1
+    bad_any = run_validator(schema, write_json(tmp_path / "any.json", {"one": 2.5, "any": "ab", "all": "ab"}))
+    assert bad_any.returncode == 1
+    bad_all = run_validator(schema, write_json(tmp_path / "all.json", {"one": 2.5, "any": 6, "all": "a"}))
+    assert bad_all.returncode == 1
+
+
+def test_validator_enforces_items_and_array_bounds(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"n": {"type": "integer"}},
+            "required": ["n"],
+            "additionalProperties": False,
+        },
+        "minItems": 1,
+        "maxItems": 2,
+        "uniqueItems": True,
+    })
+    assert run_validator(schema, write_json(tmp_path / "valid.json", [{"n": 1}, {"n": 2}])).returncode == 0
+    assert run_validator(schema, write_json(tmp_path / "empty.json", [])).returncode == 1
+    assert run_validator(schema, write_json(tmp_path / "many.json", [{"n": 1}, {"n": 2}, {"n": 3}])).returncode == 1
+    assert run_validator(schema, write_json(tmp_path / "dup.json", [{"n": 1}, {"n": 1}])).returncode == 1
+    bad_item = run_validator(schema, write_json(tmp_path / "item.json", [{"n": "x"}]))
+    assert bad_item.returncode == 1
+    assert json.loads(bad_item.stdout)["errors"][0]["path"] == "$[0].n"
+
+
+def test_validator_enforces_numeric_bounds(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "number",
+        "minimum": 1,
+        "exclusiveMinimum": 1,
+        "maximum": 10,
+        "exclusiveMaximum": 10,
+        "multipleOf": 0.5,
+    })
+    for value in (1.5, 2, 9.5):
+        result = run_validator(schema, write_json(tmp_path / f"ok-{value}.json", value))
+        assert result.returncode == 0, result.stdout
+    for value in (1, 10, 0.5, 2.3):
+        result = run_validator(schema, write_json(tmp_path / f"bad-{value}.json", value))
+        assert result.returncode == 1, result.stdout
+
+
+def test_validator_enforces_string_bounds(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 4,
+        "pattern": "^[a-z]+$",
+    })
+    assert run_validator(schema, write_json(tmp_path / "valid.json", "abc")).returncode == 0
+    assert run_validator(schema, write_json(tmp_path / "short.json", "a")).returncode == 1
+    assert run_validator(schema, write_json(tmp_path / "long.json", "abcde")).returncode == 1
+    assert run_validator(schema, write_json(tmp_path / "pattern.json", "ABC")).returncode == 1
+
+
+def test_validator_supports_additional_properties_schema(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "additionalProperties": {"type": "integer"},
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", {"name": "x", "count": 2}))
+    assert valid.returncode == 0
+    invalid = run_validator(schema, write_json(tmp_path / "invalid.json", {"name": "x", "count": "two"}))
+    assert invalid.returncode == 1
+    assert json.loads(invalid.stdout)["errors"][0]["path"] == "$.count"
+
+
+def test_validator_rejects_boolean_as_number(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"type": "number"})
+    result = run_validator(schema, write_json(tmp_path / "i.json", True))
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["valid"] is False
+
+
+def test_validator_enforces_date_and_date_time_formats(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {
+            "day": {"type": "string", "format": "date"},
+            "at": {"type": "string", "format": "date-time"},
+            "note": {"type": "string", "format": "email"},
+        },
+        "additionalProperties": False,
+    })
+    valid = run_validator(
+        schema,
+        write_json(
+            tmp_path / "valid.json",
+            {"day": "2026-10-26", "at": "2026-10-26T12:00:00Z", "note": "not-an-email"},
+        ),
+    )
+    assert valid.returncode == 0
+    bad_day = run_validator(
+        schema,
+        write_json(
+            tmp_path / "day.json",
+            {"day": "2026-13-01", "at": "2026-10-26T12:00:00Z", "note": "x"},
+        ),
+    )
+    assert bad_day.returncode == 1
+    assert json.loads(bad_day.stdout)["errors"][0]["path"] == "$.day"
+    bad_at = run_validator(
+        schema,
+        write_json(tmp_path / "at.json", {"day": "2026-10-26", "at": "2026-10-26", "note": "x"}),
+    )
+    assert bad_at.returncode == 1
+    assert json.loads(bad_at.stdout)["errors"][0]["path"] == "$.at"
+
+
+def test_validator_rejects_unsupported_nested_keyword(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {
+        "type": "object",
+        "properties": {"child": {"type": "object", "unevaluatedProperties": False}},
+    })
+    result = run_validator(schema, write_json(tmp_path / "i.json", {"child": {}}))
+    assert result.returncode == 2
+    assert "Unsupported keyword" in result.stdout
+
+
+def test_validator_caps_ref_cycles(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "s.json", {"$ref": "#"})
+    result = run_validator(schema, write_json(tmp_path / "i.json", {}))
+    assert result.returncode == 2
+    assert "depth" in result.stdout
+
+
+def test_validator_envelope_mode_validates_data(tmp_path: Path) -> None:
+    write_json(tmp_path / "step-result.schema.json", step_result_schema())
+    schema = write_json(tmp_path / "item.schema.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    valid = run_validator(schema, write_json(tmp_path / "valid.json", envelope({"name": "x"})))
+    assert valid.returncode == 0
+    assert json.loads(valid.stdout)["valid"] is True
+    invalid = run_validator(schema, write_json(tmp_path / "invalid.json", envelope({"unexpected": True})))
+    assert invalid.returncode == 1
+    errors = json.loads(invalid.stdout)["errors"]
+    assert any(error["path"] == "$.unexpected" for error in errors)
+    assert all(error["message"] for error in errors)
+
+
+def test_validator_envelope_mode_validates_the_envelope_itself(tmp_path: Path) -> None:
+    write_json(tmp_path / "step-result.schema.json", step_result_schema())
+    schema = write_json(tmp_path / "item.schema.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    result = run_validator(
+        schema,
+        write_json(tmp_path / "i.json", envelope({"name": "x"}, status="done")),
+    )
+    assert result.returncode == 1
+    errors = json.loads(result.stdout)["errors"]
+    assert any(error["path"] == "$.status" for error in errors)
+
+
+def test_validator_data_only_skips_envelope_detection(tmp_path: Path) -> None:
+    write_json(tmp_path / "step-result.schema.json", step_result_schema())
+    schema = write_json(tmp_path / "item.schema.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    result = run_validator(
+        schema,
+        write_json(tmp_path / "i.json", envelope({"name": "x"})),
+        "--data-only",
+    )
+    assert result.returncode == 1
+    message = json.loads(result.stdout)
+    assert message["valid"] is False
+    assert message["errors"]
+
+
+def test_validator_accepts_explicit_envelope_schema(tmp_path: Path) -> None:
+    schemas = tmp_path / "schemas"
+    schemas.mkdir()
+    schema = write_json(schemas / "item.schema.json", {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+        "additionalProperties": False,
+    })
+    envelope_schema = write_json(tmp_path / "custom-envelope.schema.json", step_result_schema())
+    result = run_validator(
+        schema,
+        write_json(tmp_path / "i.json", envelope({"name": "x"})),
+        "--envelope-schema",
+        str(envelope_schema),
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["valid"] is True
+
+
+def test_validator_reports_missing_envelope_schema(tmp_path: Path) -> None:
+    schema = write_json(tmp_path / "item.schema.json", {"type": "object"})
+    result = run_validator(schema, write_json(tmp_path / "i.json", envelope({})))
+    assert result.returncode == 2
+    assert "step-result.schema.json" in result.stdout
+
+
+def test_package_lib_envelope_uses_spec_key_order_and_defaults() -> None:
+    package_lib = load_package_lib()
+    result = package_lib.envelope(
+        "extract_attributes",
+        {"product_id": "p1"},
+        artifacts=[{"uri": "file://a"}],
+        warnings=["w"],
+    )
+    assert package_lib.SKILL == "product-attribute-structuring"
+    assert package_lib.ENVELOPE_VERSION == "1.0"
+    assert list(result) == [
+        "schema_version",
+        "skill",
+        "step",
+        "status",
+        "data",
+        "artifacts",
+        "evidence",
+        "warnings",
+        "error",
+    ]
+    assert result["schema_version"] == "1.0"
+    assert result["skill"] == "product-attribute-structuring"
+    assert result["step"] == "extract_attributes"
+    assert result["status"] == "ok"
+    assert result["data"] == {"product_id": "p1"}
+    assert result["artifacts"] == [{"uri": "file://a"}]
+    assert result["evidence"] == []
+    assert result["warnings"] == ["w"]
+    assert result["error"] is None
+
+
+def test_package_lib_envelope_sets_status_and_error() -> None:
+    package_lib = load_package_lib()
+    result = package_lib.envelope(
+        "compose_record",
+        {},
+        status="failed",
+        error={"code": "bad_input", "message": "nope"},
+    )
+    assert result["status"] == "failed"
+    assert result["error"] == {"code": "bad_input", "message": "nope"}
+
+
+def test_package_lib_write_json_is_stable_utf8_and_round_trips(tmp_path: Path) -> None:
+    package_lib = load_package_lib()
+    path = tmp_path / "value.json"
+    value = {"name": "café", "items": [1, None, True]}
+    package_lib.write_json(path, value)
+    assert path.read_text(encoding="utf-8") == json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    assert package_lib.load_json(path) == value
+
+
+def test_package_lib_read_envelope_rejects_non_envelope(tmp_path: Path) -> None:
+    package_lib = load_package_lib()
+    path = write_json(tmp_path / "value.json", {"name": "x"})
+    with pytest.raises(ValueError):
+        package_lib.read_envelope(path)
+
+
+def test_package_lib_read_payload_accepts_raw_and_envelope(tmp_path: Path) -> None:
+    package_lib = load_package_lib()
+    raw = write_json(tmp_path / "raw.json", {"name": "raw"})
+    wrapped = write_json(tmp_path / "wrapped.json", envelope({"name": "wrapped"}))
+    assert package_lib.read_payload(raw) == {"name": "raw"}
+    assert package_lib.read_payload(wrapped) == {"name": "wrapped"}
+    assert package_lib.read_envelope(wrapped)["step"] == "extract_attributes"
