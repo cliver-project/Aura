@@ -140,7 +140,9 @@ def _contained(path: Path, root: Path, label: str) -> Path:
     """Resolve ``path`` and require it to stay inside the resolved ``root``."""
     try:
         resolved = path.resolve()
-    except OSError as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
+        # ValueError also covers UnicodeEncodeError (NUL bytes, lone surrogates);
+        # RuntimeError covers symlink loops reported by pathlib.
         raise RecipeError(f"{label} could not be resolved: {exc}") from exc
     if not resolved.is_relative_to(root):
         raise RecipeError(f"{label} must stay inside {root}")
@@ -243,7 +245,7 @@ class SkillPackagesService:
     def _recipe_view(self, name: str, root: Path, source: str) -> dict[str, Any]:
         try:
             recipe = self._load_recipe(name, root, source)
-        except (RecipeError, OSError) as exc:
+        except (RecipeError, OSError, ValueError, RuntimeError) as exc:
             return {
                 "name": name,
                 "version": "",

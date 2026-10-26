@@ -413,3 +413,62 @@ def test_resolve_recipe_rejects_symlinked_skill_escape(tmp_path: Path) -> None:
     service = make_service(tmp_path)
     with pytest.raises(RecipeError):
         service.resolve_recipe("demo")
+
+
+def make_symlink_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (NotImplementedError, OSError) as exc:  # platform without symlink support
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+
+def test_list_recipes_survives_nul_evals_path(tmp_path: Path) -> None:
+    bundle = make_bundle(tmp_path / "bundles", "demo")
+    payload = recipe_payload("demo")
+    payload["evals"] = "\x00"
+    write_recipe(bundle, payload)
+    service = make_service(tmp_path)
+    views = service.list_recipes()
+    assert views[0]["valid"] is False
+    assert views[0]["error"]
+    with pytest.raises(RecipeError):
+        service.resolve_recipe("demo")
+
+
+def test_list_recipes_survives_surrogate_evals_path(tmp_path: Path) -> None:
+    bundle = make_bundle(tmp_path / "bundles", "demo")
+    payload = recipe_payload("demo")
+    payload["evals"] = "\ud800"
+    write_recipe(bundle, payload)
+    service = make_service(tmp_path)
+    views = service.list_recipes()
+    assert views[0]["valid"] is False
+    assert views[0]["error"]
+    with pytest.raises(RecipeError):
+        service.resolve_recipe("demo")
+
+
+def test_list_recipes_survives_skill_symlink_loop(tmp_path: Path) -> None:
+    bundle = make_bundle(tmp_path / "bundles", "demo")
+    skill_dir = bundle / "skill"
+    shutil.rmtree(skill_dir)
+    make_symlink_or_skip(skill_dir, skill_dir)
+    service = make_service(tmp_path)
+    views = service.list_recipes()
+    assert views[0]["valid"] is False
+    assert views[0]["error"]
+    with pytest.raises(RecipeError):
+        service.resolve_recipe("demo")
+
+
+def test_list_recipes_survives_evals_symlink_loop(tmp_path: Path) -> None:
+    bundle = make_bundle(tmp_path / "bundles", "demo")
+    evals_dir = bundle / "evals"
+    shutil.rmtree(evals_dir)
+    make_symlink_or_skip(evals_dir, evals_dir)
+    service = make_service(tmp_path)
+    views = service.list_recipes()
+    assert views[0]["valid"] is False
+    assert views[0]["error"]
+    with pytest.raises(RecipeError):
+        service.resolve_recipe("demo")
