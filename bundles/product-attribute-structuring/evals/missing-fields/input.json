@@ -1,0 +1,8 @@
+{
+  "product_id": "missing-fields",
+  "source_uri": "references/examples/missing-fields/source.txt",
+  "marketplace": "ATVPDKIKX0DER",
+  "locale": "en_US",
+  "currency": "USD",
+  "category_hint": "SHIRT"
+}

@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "category-mismatch",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "100% Cotton",
+        "raw": "100% Cotton",
+        "unit": null,
+        "confidence": 0.95,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "100% Cotton"
+          }
+        ]
+      },
+      "color": {
+        "value": "Pink",
+        "raw": "Pink",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:3",
+            "quote": "Pink"
+          }
+        ]
+      },
+      "size": {
+        "value": "M",
+        "raw": "M",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:4",
+            "quote": "M"
+          }
+        ]
+      },
+      "department": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:5",
+            "quote": "Women"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:6",
+            "quote": "Women"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:7",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "apparel_size_system": {
+        "value": "US",
+        "raw": "US",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:8",
+            "quote": "US"
+          }
+        ]
+      },
+      "apparel_size_class": {
+        "value": "Alpha",
+        "raw": "Alpha",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:9",
+            "quote": "Alpha"
+          }
+        ]
+      },
+      "style": {
+        "value": "A-Line",
+        "raw": "A-Line",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:10",
+            "quote": "A-Line"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Floral",
+        "raw": "Floral",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:11",
+            "quote": "Floral"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "V-Neck",
+        "raw": "V-Neck",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:12",
+            "quote": "V-Neck"
+          }
+        ]
+      },
+      "sleeve_length": {
+        "value": "Sleeveless",
+        "raw": "Sleeveless",
+        "unit": null,
+        "confidence": 0.85,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:13",
+            "quote": "Sleeveless"
+          }
+        ]
+      },
+      "length": {
+        "value": "Midi",
+        "raw": "Midi",
+        "unit": null,
+        "confidence": 0.86,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:14",
+            "quote": "Midi"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

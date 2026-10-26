@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "compose_record",
+  "status": "needs_review",
+  "data": {
+    "schema_version": "1.0",
+    "product_id": "missing-fields",
+    "marketplace": "ATVPDKIKX0DER",
+    "category": {
+      "product_type": "SHIRT",
+      "path": [
+        "Clothing, Shoes & Jewelry",
+        "Men",
+        "Clothing",
+        "Shirts"
+      ],
+      "confidence": 0.9
+    },
+    "attributes": {
+      "color": {
+        "value": "red",
+        "raw": "Red",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "Red"
+          }
+        ]
+      }
+    },
+    "missing_required": [
+      "material",
+      "size",
+      "department",
+      "target_gender",
+      "age_range_description",
+      "apparel_size_system",
+      "apparel_size_class",
+      "style",
+      "pattern",
+      "neck_style",
+      "sleeve_length",
+      "length"
+    ],
+    "compliance": {
+      "status": "pass",
+      "findings": [
+        {
+          "rule_id": "material-blend-composition",
+          "severity": "warning",
+          "result": "not_applicable",
+          "message": "Blended materials must declare their fiber composition.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N"
+        },
+        {
+          "rule_id": "organic-claim-evidence",
+          "severity": "warning",
+          "result": "not_applicable",
+          "message": "An organic claim in source evidence must be reflected in the material value.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N"
+        },
+        {
+          "rule_id": "size-implies-size-system",
+          "severity": "blocking",
+          "result": "not_applicable",
+          "message": "Every size must declare a size system.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        },
+        {
+          "rule_id": "size-implies-size-class",
+          "severity": "blocking",
+          "result": "not_applicable",
+          "message": "Every size must declare a size class.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        },
+        {
+          "rule_id": "size-system-allowed",
+          "severity": "blocking",
+          "result": "not_applicable",
+          "message": "The apparel size system must be one of US, UK, or EU.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        }
+      ]
+    },
+    "review_required": true
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

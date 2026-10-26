@@ -1,0 +1,13 @@
+Unisex Cotton Blend Tee
+color: Grey
+size: L
+department: Unisex
+gender: unisex
+age range: Adult
+Size system: US
+Size class: Alpha
+style: Basic
+pattern: Solid
+neck style: Crew Neck
+sleeve length: Short Sleeve
+length: Regular

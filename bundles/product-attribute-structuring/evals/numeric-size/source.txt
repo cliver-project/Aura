@@ -1,0 +1,11 @@
+Women's Sleeveless Midi Dress
+fabric: 100% Cotton
+color: Black
+size: 8
+department: Women
+gender: Women
+age range: Adult
+style: Sheath
+pattern: Solid
+neck style: Scoop Neck
+length: Midi

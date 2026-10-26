@@ -1,0 +1,146 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "numeric-size",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "100% Cotton",
+        "raw": "100% Cotton",
+        "unit": null,
+        "confidence": 0.94,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "100% Cotton"
+          }
+        ]
+      },
+      "color": {
+        "value": "Black",
+        "raw": "Black",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:3",
+            "quote": "Black"
+          }
+        ]
+      },
+      "size": {
+        "value": "8",
+        "raw": "8",
+        "unit": null,
+        "confidence": 0.94,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:4",
+            "quote": "8"
+          }
+        ]
+      },
+      "department": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:5",
+            "quote": "Women"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:6",
+            "quote": "Women"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:7",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "style": {
+        "value": "Sheath",
+        "raw": "Sheath",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:8",
+            "quote": "Sheath"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Solid",
+        "raw": "Solid",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:9",
+            "quote": "Solid"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "Scoop Neck",
+        "raw": "Scoop Neck",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:10",
+            "quote": "Scoop Neck"
+          }
+        ]
+      },
+      "length": {
+        "value": "Midi",
+        "raw": "Midi",
+        "unit": null,
+        "confidence": 0.86,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:11",
+            "quote": "Midi"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

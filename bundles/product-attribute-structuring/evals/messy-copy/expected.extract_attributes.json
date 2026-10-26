@@ -1,0 +1,159 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "messy-copy",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "cotton/poly",
+        "raw": "cotton/poly",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "cotton/poly"
+          }
+        ]
+      },
+      "color": {
+        "value": "blk",
+        "raw": "blk",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:3",
+            "quote": "blk"
+          }
+        ]
+      },
+      "size": {
+        "value": "M",
+        "raw": "M",
+        "unit": null,
+        "confidence": 0.95,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:4",
+            "quote": "M"
+          }
+        ]
+      },
+      "department": {
+        "value": "Men",
+        "raw": "Men",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:5",
+            "quote": "Men"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "male",
+        "raw": "male",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:6",
+            "quote": "male"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:7",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "style": {
+        "value": "Casual",
+        "raw": "Casual",
+        "unit": null,
+        "confidence": 0.85,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:8",
+            "quote": "Casual"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Solid",
+        "raw": "Solid",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:9",
+            "quote": "Solid"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "Spread Collar",
+        "raw": "Spread Collar",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:10",
+            "quote": "Spread Collar"
+          }
+        ]
+      },
+      "sleeve_length": {
+        "value": "Long Sleeve",
+        "raw": "Long Sleeve",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:11",
+            "quote": "Long Sleeve"
+          }
+        ]
+      },
+      "length": {
+        "value": 30,
+        "raw": "30 in",
+        "unit": "inches",
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:12",
+            "quote": "30 in"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

@@ -1,0 +1,12 @@
+MENS CASUAL SHIRT
+fabric: cotton/poly
+color: blk
+size: M
+dept: Men
+gender: male
+age range: Adult
+style: Casual
+pattern: Solid
+neck: Spread Collar
+sleeve: Long Sleeve
+length: 30 in

@@ -1,0 +1,8 @@
+{
+  "product_id": "category-mismatch",
+  "source_uri": "references/examples/category-mismatch/source.txt",
+  "marketplace": "ATVPDKIKX0DER",
+  "locale": "en_US",
+  "currency": "USD",
+  "category_hint": "SHIRT"
+}

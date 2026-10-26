@@ -1,0 +1,146 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "ocr-dress",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "100% Cotton",
+        "raw": "100% Cotton",
+        "unit": null,
+        "confidence": 0.93,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 2",
+            "quote": "100% Cotton"
+          }
+        ]
+      },
+      "color": {
+        "value": "White",
+        "raw": "White",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 3",
+            "quote": "White"
+          }
+        ]
+      },
+      "size": {
+        "value": "S",
+        "raw": "S",
+        "unit": null,
+        "confidence": 0.94,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 4",
+            "quote": "S"
+          }
+        ]
+      },
+      "department": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 5",
+            "quote": "Women"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "female",
+        "raw": "female",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 6",
+            "quote": "female"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 7",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "style": {
+        "value": "A-Line",
+        "raw": "A-Line",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 8",
+            "quote": "A-Line"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Floral",
+        "raw": "Floral",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 9",
+            "quote": "Floral"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "V-Neck",
+        "raw": "V-Neck",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 10",
+            "quote": "V-Neck"
+          }
+        ]
+      },
+      "length": {
+        "value": "Midi",
+        "raw": "Midi",
+        "unit": null,
+        "confidence": 0.86,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:row 11",
+            "quote": "Midi"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

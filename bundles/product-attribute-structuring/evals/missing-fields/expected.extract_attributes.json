@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "missing-fields",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "color": {
+        "value": "Red",
+        "raw": "Red",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "Red"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

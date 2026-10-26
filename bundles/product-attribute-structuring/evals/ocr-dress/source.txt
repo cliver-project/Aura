@@ -1,0 +1,15 @@
+WOMEN'S
+SUMMER
+DRESS
+
+| Attribute | Value |
+| Material | 100% Cotton |
+| Color | White |
+| Size | S |
+| Department | Women |
+| Gender | female |
+| Age Range | Adult |
+| Style | A-Line |
+| Pattern | Floral |
+| Neck Style | V-Neck |
+| Length | Midi |

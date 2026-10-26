@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "ambiguous-material",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "cotton blend",
+        "raw": "Cotton Blend",
+        "unit": null,
+        "confidence": 0.55,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:1",
+            "quote": "Cotton Blend"
+          }
+        ]
+      },
+      "color": {
+        "value": "Grey",
+        "raw": "Grey",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "Grey"
+          }
+        ]
+      },
+      "size": {
+        "value": "L",
+        "raw": "L",
+        "unit": null,
+        "confidence": 0.93,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:3",
+            "quote": "L"
+          }
+        ]
+      },
+      "department": {
+        "value": "Unisex",
+        "raw": "Unisex",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:4",
+            "quote": "Unisex"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "unisex",
+        "raw": "unisex",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:5",
+            "quote": "unisex"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:6",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "apparel_size_system": {
+        "value": "US",
+        "raw": "US",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:7",
+            "quote": "US"
+          }
+        ]
+      },
+      "apparel_size_class": {
+        "value": "Alpha",
+        "raw": "Alpha",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:8",
+            "quote": "Alpha"
+          }
+        ]
+      },
+      "style": {
+        "value": "Basic",
+        "raw": "Basic",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:9",
+            "quote": "Basic"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Solid",
+        "raw": "Solid",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:10",
+            "quote": "Solid"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "Crew Neck",
+        "raw": "Crew Neck",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:11",
+            "quote": "Crew Neck"
+          }
+        ]
+      },
+      "sleeve_length": {
+        "value": "Short Sleeve",
+        "raw": "Short Sleeve",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:12",
+            "quote": "Short Sleeve"
+          }
+        ]
+      },
+      "length": {
+        "value": "Regular",
+        "raw": "Regular",
+        "unit": null,
+        "confidence": 0.86,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:13",
+            "quote": "Regular"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

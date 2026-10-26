@@ -1,0 +1,14 @@
+Women's Cotton Shirt Dress
+This A-line midi shirt dress is cut from 100% Cotton.
+color: Pink
+size: M
+department: Women
+gender: Women
+age range: Adult
+Size system: US
+Size class: Alpha
+style: A-Line
+pattern: Floral
+neck style: V-Neck
+sleeve length: Sleeveless
+length: Midi

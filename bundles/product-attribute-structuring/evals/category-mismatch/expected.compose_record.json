@@ -1,0 +1,238 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "compose_record",
+  "status": "ok",
+  "data": {
+    "schema_version": "1.0",
+    "product_id": "category-mismatch",
+    "marketplace": "ATVPDKIKX0DER",
+    "category": {
+      "product_type": "DRESS",
+      "path": [
+        "Clothing, Shoes & Jewelry",
+        "Women",
+        "Clothing",
+        "Dresses"
+      ],
+      "confidence": 0.87
+    },
+    "attributes": {
+      "material": {
+        "value": "cotton",
+        "raw": "100% Cotton",
+        "unit": null,
+        "confidence": 0.95,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:2",
+            "quote": "100% Cotton"
+          }
+        ]
+      },
+      "color": {
+        "value": "pink",
+        "raw": "Pink",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:3",
+            "quote": "Pink"
+          }
+        ]
+      },
+      "size": {
+        "value": "M",
+        "raw": "M",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:4",
+            "quote": "M"
+          }
+        ]
+      },
+      "department": {
+        "value": "Women",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:5",
+            "quote": "Women"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "Female",
+        "raw": "Women",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:6",
+            "quote": "Women"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:7",
+            "quote": "Adult"
+          }
+        ]
+      },
+      "apparel_size_system": {
+        "value": "US",
+        "raw": "US",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:8",
+            "quote": "US"
+          }
+        ]
+      },
+      "apparel_size_class": {
+        "value": "Alpha",
+        "raw": "Alpha",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:9",
+            "quote": "Alpha"
+          }
+        ]
+      },
+      "style": {
+        "value": "A-Line",
+        "raw": "A-Line",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:10",
+            "quote": "A-Line"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Floral",
+        "raw": "Floral",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:11",
+            "quote": "Floral"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "V-Neck",
+        "raw": "V-Neck",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:12",
+            "quote": "V-Neck"
+          }
+        ]
+      },
+      "sleeve_length": {
+        "value": "Sleeveless",
+        "raw": "Sleeveless",
+        "unit": null,
+        "confidence": 0.85,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:13",
+            "quote": "Sleeveless"
+          }
+        ]
+      },
+      "length": {
+        "value": "Midi",
+        "raw": "Midi",
+        "unit": null,
+        "confidence": 0.86,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "line:14",
+            "quote": "Midi"
+          }
+        ]
+      }
+    },
+    "missing_required": [],
+    "compliance": {
+      "status": "pass",
+      "findings": [
+        {
+          "rule_id": "material-blend-composition",
+          "severity": "warning",
+          "result": "pass",
+          "message": "Blended materials must declare their fiber composition.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N"
+        },
+        {
+          "rule_id": "organic-claim-evidence",
+          "severity": "warning",
+          "result": "pass",
+          "message": "An organic claim in source evidence must be reflected in the material value.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external/GP282SCRN8N3599N"
+        },
+        {
+          "rule_id": "size-implies-size-system",
+          "severity": "blocking",
+          "result": "pass",
+          "message": "Every size must declare a size system.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        },
+        {
+          "rule_id": "size-implies-size-class",
+          "severity": "blocking",
+          "result": "pass",
+          "message": "Every size must declare a size class.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        },
+        {
+          "rule_id": "size-system-allowed",
+          "severity": "blocking",
+          "result": "pass",
+          "message": "The apparel size system must be one of US, UK, or EU.",
+          "evidence_url": "https://sellercentral.amazon.com/help/hub/reference/external"
+        }
+      ]
+    },
+    "review_required": false
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}
