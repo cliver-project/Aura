@@ -573,3 +573,491 @@ def test_package_lib_read_payload_accepts_raw_and_envelope(tmp_path: Path) -> No
     assert package_lib.read_payload(raw) == {"name": "raw"}
     assert package_lib.read_payload(wrapped) == {"name": "wrapped"}
     assert package_lib.read_envelope(wrapped)["step"] == "extract_attributes"
+
+
+DEMO_SKILL = "demo-skill"
+DEMO_FRONT_MATTER = "name: demo-skill\ndescription: Demo skill used by the package checker tests."
+DEMO_BODY = "# Demo skill\n\nSteps: extract_text, compose_record.\n"
+DEFAULT_RECORD = {"schema_version": "1.0", "product_id": "p1", "review_required": False}
+SCRIPT_PLACEHOLDER = "#!/usr/bin/env python3\n"
+
+
+def run_check(package: Path, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / "check_package.py"), "--root", str(package)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=cwd,
+    )
+
+
+def package_json(package: Path, relative: str) -> dict[str, Any]:
+    return json.loads((package / relative).read_text(encoding="utf-8"))
+
+
+def skill_markdown(*, front_matter: str = DEMO_FRONT_MATTER, body: str = DEMO_BODY) -> str:
+    return f"---\n{front_matter}\n---\n\n{body}"
+
+
+def expected_envelope(data: Any, *, step: str = "compose_record") -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "skill": DEMO_SKILL,
+        "step": step,
+        "status": "ok",
+        "data": data,
+        "artifacts": [],
+        "evidence": [],
+        "warnings": [],
+        "error": None,
+    }
+
+
+def product_input_schema() -> dict[str, Any]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://aura.local/skill-packages/demo-skill/references/contracts/product-input.schema.json",
+        "title": "Product input",
+        "schema_version": "1.0",
+        "description": "One product input for the demo package.",
+        "type": "object",
+        "properties": {
+            "product_id": {"type": "string", "minLength": 1},
+            "source_uri": {"type": "string", "minLength": 1},
+            "marketplace": {"const": "ATVPDKIKX0DER"},
+            "locale": {"const": "en_US"},
+            "currency": {"const": "USD"},
+        },
+        "required": ["product_id", "source_uri", "marketplace", "locale", "currency"],
+        "additionalProperties": False,
+    }
+
+
+def ocr_text_schema() -> dict[str, Any]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://aura.local/skill-packages/demo-skill/references/contracts/ocr-text.schema.json",
+        "title": "OCR text",
+        "schema_version": "1.0",
+        "description": "Normalized OCR text for the demo package.",
+        "type": "object",
+        "properties": {"text": {"type": "string", "minLength": 1}},
+        "required": ["text"],
+        "additionalProperties": False,
+    }
+
+
+def compose_record_schema() -> dict[str, Any]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://aura.local/skill-packages/demo-skill/references/contracts/compose-record.schema.json",
+        "title": "Compose record",
+        "schema_version": "1.0",
+        "description": "Final product record for the demo package.",
+        "type": "object",
+        "properties": {
+            "schema_version": {"const": "1.0"},
+            "product_id": {"type": "string", "minLength": 1},
+            "review_required": {"type": "boolean"},
+        },
+        "required": ["schema_version", "product_id", "review_required"],
+        "additionalProperties": False,
+    }
+
+
+def demo_pipeline() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "name": DEMO_SKILL,
+        "target": {"platform": "amazon", "marketplaces": ["ATVPDKIKX0DER"]},
+        "inputs": {"product": {"schema": "references/contracts/product-input.schema.json"}},
+        "capabilities": {
+            "document.extract_text": {
+                "server": "docling",
+                "tool": "convert_document_into_docling_document",
+                "then": "export_docling_document_to_markdown",
+            }
+        },
+        "steps": [
+            {
+                "id": "extract_text",
+                "executor": "tool",
+                "capability": "document.extract_text",
+                "input": {
+                    "uri": "${inputs.product.source_uri}",
+                    "knowledge": "references/knowledge/demo-knowledge",
+                },
+                "output": {
+                    "schema": "references/contracts/ocr-text.schema.json",
+                    "on_invalid": "stop",
+                },
+            },
+            {
+                "id": "compose_record",
+                "executor": "script",
+                "script": "scripts/compose_record.py",
+                "input": {"text": "${steps.extract_text.output.data.text}"},
+                "output": {
+                    "schema": "references/contracts/compose-record.schema.json",
+                    "on_invalid": "stop",
+                },
+            },
+        ],
+    }
+
+
+def demo_mcp() -> dict[str, Any]:
+    return {
+        "mcpServers": {
+            "docling": {
+                "type": "stdio",
+                "command": "uvx",
+                "args": [
+                    "--from",
+                    "docling-mcp[local]==2.2.1",
+                    "docling-mcp-server",
+                    "--transport",
+                    "stdio",
+                ],
+                "env": {"DOCLING_MCP_CONVERSION_MODE": "local"},
+            }
+        }
+    }
+
+
+def demo_provenance() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "package": {"name": DEMO_SKILL, "version": "0.1.0"},
+        "skills": [
+            {"name": DEMO_SKILL, "version": "0.1.0", "source": "owner", "license": "proprietary"}
+        ],
+        "mcp": [
+            {
+                "name": "docling",
+                "version": "2.2.1",
+                "source": "https://github.com/docling-project/docling-mcp",
+                "license": "MIT",
+                "source_type": "open-source",
+                "transport": "stdio",
+                "tools": [
+                    "convert_document_into_docling_document",
+                    "export_docling_document_to_markdown",
+                ],
+                "health_check": {
+                    "description": "Convert one page.",
+                    "tool": "convert_document_into_docling_document",
+                    "expected": "Markdown is exported",
+                },
+            }
+        ],
+        "knowledge": [
+            {
+                "name": "demo-knowledge",
+                "version": "2026.10.0",
+                "sensitivity": "internal",
+                "license": "demo",
+            }
+        ],
+        "contracts": [
+            {"name": "compose-record", "schema_version": "1.0"},
+            {"name": "ocr-text", "schema_version": "1.0"},
+            {"name": "product-input", "schema_version": "1.0"},
+            {"name": "step-result", "schema_version": "1.0"},
+        ],
+    }
+
+
+def demo_knowledge_manifest() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "name": "demo-knowledge",
+        "version": "2026.10.0",
+        "sensitivity": "internal",
+        "license": "demo",
+    }
+
+
+def make_package(
+    tmp_path: Path,
+    *,
+    step_schema: str = "references/contracts/compose-record.schema.json",
+    expected_data: dict[str, Any] | None = None,
+) -> Path:
+    root = tmp_path / DEMO_SKILL
+    for relative in (
+        "references/contracts",
+        "references/examples/case",
+        "references/knowledge/demo-knowledge",
+        "scripts",
+    ):
+        (root / relative).mkdir(parents=True, exist_ok=True)
+    (root / "SKILL.md").write_text(skill_markdown(), encoding="utf-8")
+    write_json(root / "mcp.json", demo_mcp())
+    pipeline = demo_pipeline()
+    pipeline["steps"][1]["output"]["schema"] = step_schema
+    write_json(root / "references/pipeline.json", pipeline)
+    write_json(root / "references/provenance.json", demo_provenance())
+    write_json(root / "references/contracts/step-result.schema.json", step_result_schema())
+    write_json(root / "references/contracts/product-input.schema.json", product_input_schema())
+    write_json(root / "references/contracts/ocr-text.schema.json", ocr_text_schema())
+    write_json(root / "references/contracts/compose-record.schema.json", compose_record_schema())
+    (root / "references/integration.md").write_text(
+        "# Integration\n\nRead mcp.json and pipeline.json.\n", encoding="utf-8"
+    )
+    for name in ("validate.py", "check_package.py", "compose_record.py"):
+        (root / "scripts" / name).write_text(SCRIPT_PLACEHOLDER, encoding="utf-8")
+    write_json(root / "references/knowledge/demo-knowledge/manifest.json", demo_knowledge_manifest())
+    write_json(
+        root / "references/examples/case/input.json",
+        {
+            "product_id": "case",
+            "source_uri": "references/examples/case/source.txt",
+            "marketplace": "ATVPDKIKX0DER",
+            "locale": "en_US",
+            "currency": "USD",
+        },
+    )
+    (root / "references/examples/case/source.txt").write_text("100% cotton shirt.\n", encoding="utf-8")
+    write_json(
+        root / "references/examples/case/expected.compose_record.json",
+        expected_envelope(DEFAULT_RECORD if expected_data is None else expected_data),
+    )
+    return root
+
+
+def test_check_package_accepts_minimal_package(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    result = run_check(package)
+    assert result.returncode == 0
+    report = json.loads(result.stdout)
+    assert report["valid"] is True
+    assert report["skill"] == "demo-skill"
+
+
+def test_check_package_rejects_missing_output_schema(tmp_path: Path) -> None:
+    package = make_package(tmp_path, step_schema="references/contracts/missing.json")
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "missing.json" in result.stdout
+
+
+def test_check_package_rejects_invalid_expected_example(tmp_path: Path) -> None:
+    package = make_package(tmp_path, expected_data={"unexpected": True})
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "expected.compose_record.json" in result.stdout
+
+
+def test_check_package_reports_counts_and_no_warnings(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    result = run_check(package)
+    report = json.loads(result.stdout)
+    assert report["steps"] == 2
+    assert report["examples"] == 1
+    assert report["warnings"] == []
+
+
+def test_check_package_runs_by_absolute_path_from_another_cwd(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    result = run_check(package, cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["valid"] is True
+
+
+def test_check_package_rejects_extra_frontmatter_key(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "SKILL.md").write_text(
+        skill_markdown(front_matter=DEMO_FRONT_MATTER + "\nversion: 1.0"),
+        encoding="utf-8",
+    )
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "version" in result.stdout
+
+
+def test_check_package_rejects_skill_name_directory_mismatch(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "SKILL.md").write_text(
+        skill_markdown(front_matter="name: other-skill\ndescription: Demo skill."),
+        encoding="utf-8",
+    )
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "other-skill" in result.stdout
+
+
+def test_check_package_rejects_capability_server_absent_from_mcp(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    mcp = package_json(package, "mcp.json")
+    mcp["mcpServers"] = {}
+    write_json(package / "mcp.json", mcp)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "docling" in result.stdout
+
+
+def test_check_package_rejects_sse_server(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    mcp = package_json(package, "mcp.json")
+    mcp["mcpServers"]["docling"] = {"type": "sse", "url": "https://example.test/mcp"}
+    write_json(package / "mcp.json", mcp)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "SSE" in result.stdout
+
+
+def test_check_package_rejects_unknown_mcp_entry_key(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    mcp = package_json(package, "mcp.json")
+    mcp["mcpServers"]["docling"]["transport"] = "stdio"
+    write_json(package / "mcp.json", mcp)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "transport" in result.stdout
+
+
+def test_check_package_rejects_literal_secret_in_mcp_env(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    mcp = package_json(package, "mcp.json")
+    mcp["mcpServers"]["docling"]["env"] = {"SERVICE_API_KEY": "supersecret"}
+    write_json(package / "mcp.json", mcp)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "SERVICE_API_KEY" in result.stdout
+
+
+def test_check_package_rejects_unknown_on_invalid_policy(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    pipeline = package_json(package, "references/pipeline.json")
+    pipeline["steps"][1]["output"]["on_invalid"] = "ignore"
+    write_json(package / "references/pipeline.json", pipeline)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "ignore" in result.stdout
+
+
+def test_check_package_rejects_unknown_step_reference(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    pipeline = package_json(package, "references/pipeline.json")
+    pipeline["steps"][1]["input"]["text"] = "${steps.nope.output.data.text}"
+    write_json(package / "references/pipeline.json", pipeline)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "nope" in result.stdout
+
+
+def test_check_package_rejects_later_step_reference(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    pipeline = package_json(package, "references/pipeline.json")
+    pipeline["steps"][0]["input"]["uri"] = "${steps.compose_record.output.data.uri}"
+    write_json(package / "references/pipeline.json", pipeline)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "later" in result.stdout
+    assert "compose_record" in result.stdout
+
+
+def test_check_package_rejects_missing_script_path(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    pipeline = package_json(package, "references/pipeline.json")
+    pipeline["steps"][1]["script"] = "scripts/missing.py"
+    write_json(package / "references/pipeline.json", pipeline)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "missing.py" in result.stdout
+
+
+def test_check_package_rejects_resource_path_outside_package(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    pipeline = package_json(package, "references/pipeline.json")
+    pipeline["steps"][0]["input"]["knowledge"] = "references/../../outside"
+    write_json(package / "references/pipeline.json", pipeline)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "escapes" in result.stdout
+
+
+def test_check_package_rejects_contract_missing_id_and_version(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    schema = package_json(package, "references/contracts/compose-record.schema.json")
+    del schema["$id"]
+    del schema["schema_version"]
+    write_json(package / "references/contracts/compose-record.schema.json", schema)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "$id" in result.stdout
+    assert "schema_version" in result.stdout
+
+
+def test_check_package_rejects_contract_url_ref(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    schema = package_json(package, "references/contracts/compose-record.schema.json")
+    schema["properties"]["child"] = {"$ref": "https://example.test/other.schema.json"}
+    write_json(package / "references/contracts/compose-record.schema.json", schema)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "package-relative" in result.stdout
+
+
+def test_check_package_rejects_step_id_absent_from_skill_md(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "SKILL.md").write_text(
+        skill_markdown(body="# Demo skill\n\nOnly extract_text is documented.\n"),
+        encoding="utf-8",
+    )
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "compose_record" in result.stdout
+
+
+def test_check_package_rejects_missing_required_file(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    (package / "references/integration.md").unlink()
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "integration.md" in result.stdout
+
+
+def test_check_package_rejects_knowledge_manifest_name_mismatch(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    manifest = package_json(package, "references/knowledge/demo-knowledge/manifest.json")
+    manifest["name"] = "other-knowledge"
+    write_json(package / "references/knowledge/demo-knowledge/manifest.json", manifest)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "manifest.json" in result.stdout
+    assert "other-knowledge" in result.stdout
+
+
+def test_check_package_rejects_created_at_in_provenance(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    provenance = package_json(package, "references/provenance.json")
+    provenance["package"]["created_at"] = "2026-10-26T00:00:00Z"
+    write_json(package / "references/provenance.json", provenance)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "created_at" in result.stdout
+
+
+def test_check_package_rejects_invalid_example_input(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    input_data = package_json(package, "references/examples/case/input.json")
+    input_data["marketplace"] = "INVALID"
+    write_json(package / "references/examples/case/input.json", input_data)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "input.json" in result.stdout
+
+
+def test_check_package_rejects_source_uri_outside_package(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    input_data = package_json(package, "references/examples/case/input.json")
+    input_data["source_uri"] = str(outside)
+    write_json(package / "references/examples/case/input.json", input_data)
+    result = run_check(package)
+    assert result.returncode == 1
+    assert "source_uri" in result.stdout
