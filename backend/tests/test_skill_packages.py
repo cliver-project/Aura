@@ -133,6 +133,14 @@ def test_resolve_recipe_bare_private_directory_without_builtin_is_missing(tmp_pa
         service.resolve_recipe("demo")
 
 
+def test_resolve_recipe_bare_builtin_directory_is_missing(tmp_path: Path) -> None:
+    bundle = make_bundle(tmp_path / "bundles", "demo")
+    (bundle / "recipe.json").unlink()
+    service = make_service(tmp_path)
+    with pytest.raises(KeyError, match="Recipe not found"):
+        service.resolve_recipe("demo")
+
+
 def test_resolve_recipe_missing_raises_key_error(tmp_path: Path) -> None:
     service = make_service(tmp_path)
     with pytest.raises(KeyError, match="Recipe not found"):
