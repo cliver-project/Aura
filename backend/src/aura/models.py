@@ -240,6 +240,11 @@ class McpServer(Base, TimestampMixin):
     url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     headers: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(30), default="", nullable=False)
+    source_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    version: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    license: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    health_check: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
 
 class PipelineTemplate(Base, TimestampMixin):
@@ -249,6 +254,21 @@ class PipelineTemplate(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str] = mapped_column(String(20), default="user", nullable=False)
+
+
+class ExportBundle(Base):
+    __tablename__ = "export_bundles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="succeeded", nullable=False)
+    path: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AppSetting(Base):

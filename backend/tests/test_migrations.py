@@ -41,6 +41,7 @@ def test_offline_upgrade_renders_all_tables() -> None:
         "mcp_servers",
         "app_settings",
         "pipeline_templates",
+        "export_bundles",
     ):
         assert f"CREATE TABLE {table}" in sql
     assert "CREATE INDEX ix_requirements_project_id" in sql
@@ -57,6 +58,11 @@ def test_offline_upgrade_renders_all_tables() -> None:
     assert "ADD COLUMN title VARCHAR(300) DEFAULT '' NOT NULL" in sql
     assert "ADD COLUMN position INTEGER DEFAULT '0' NOT NULL" in sql
     assert "pipeline_templates_name_key" in sql
+    assert "CREATE TABLE export_bundles" in sql
+    assert "ADD COLUMN source_type VARCHAR(30) DEFAULT '' NOT NULL" in sql
+    assert "ADD COLUMN source_url VARCHAR(500) DEFAULT '' NOT NULL" in sql
+    assert "ADD COLUMN health_check JSON DEFAULT '{}' NOT NULL" in sql
+    assert "CREATE INDEX ix_export_bundles_name" in sql
 
 
 @pytest.mark.skipif(
