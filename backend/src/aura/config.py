@@ -109,6 +109,11 @@ class Settings(BaseSettings):
     log_dir: Path = Field(default=REPO_ROOT / "var" / "logs")
     skills_dir: Path = Field(default=REPO_ROOT / "skills")
     pipelines_dir: Path = Field(default=REPO_ROOT / "pipelines")
+    bundles_dir: Path = Field(default=REPO_ROOT / "bundles")
+    private_bundles_dir: Path = Field(default=REPO_ROOT / "var" / "bundles")
+    knowledge_dir: Path = Field(default=REPO_ROOT / "knowledge")
+    private_knowledge_dir: Path = Field(default=REPO_ROOT / "var" / "knowledge")
+    exports_dir: Path = Field(default=REPO_ROOT / "var" / "exports")
 
     claude_bin: str = "claude"
     default_model: str = ""
