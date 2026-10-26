@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/completeness-report.schema.json",
+  "title": "Completeness report",
+  "schema_version": "1.0",
+  "description": "Compares extracted attributes with the product type's required attributes and lists every missing required key in taxonomy order.",
+  "type": "object",
+  "properties": {
+    "product_type": {
+      "enum": ["SHIRT", "DRESS"],
+      "description": "Product type whose required attributes were checked."
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "True only when missing_required is empty."
+    },
+    "missing_required": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Required attribute keys that are absent, in taxonomy order."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Non-fatal completeness notes."
+    }
+  },
+  "required": ["product_type", "complete", "missing_required", "warnings"],
+  "additionalProperties": false
+}

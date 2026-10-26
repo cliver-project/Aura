@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/product-attributes.schema.json",
+  "title": "Product attributes",
+  "schema_version": "1.0",
+  "description": "Evidence-backed apparel attributes extracted from a product source. The attribute map is the single canonical definition of the 16 supported keys and is reused by the product record.",
+  "type": "object",
+  "properties": {
+    "product_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Product identifier copied from the pipeline input."
+    },
+    "marketplace": {
+      "enum": ["ATVPDKIKX0DER"],
+      "description": "Amazon marketplace id. Phase 1 supports Amazon US only."
+    },
+    "attributes": {
+      "$ref": "#/$defs/attributeMap"
+    }
+  },
+  "required": ["product_id", "marketplace", "attributes"],
+  "additionalProperties": false,
+  "$defs": {
+    "attributeEntry": {
+      "title": "Attribute entry",
+      "description": "One extracted attribute with its raw span, confidence, and supporting evidence.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": ["string", "number"],
+          "description": "Normalized value; a number only when the attribute is numeric."
+        },
+        "raw": {
+          "type": "string",
+          "description": "Original source text for the value."
+        },
+        "unit": {
+          "type": ["string", "null"],
+          "description": "Unit for numeric values; null when the attribute is unitless."
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Extraction confidence from 0 to 1."
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "step-result.schema.json#/$defs/evidence"
+          },
+          "description": "At least one source span supporting the value."
+        }
+      },
+      "required": ["value", "raw", "unit", "confidence", "evidence"],
+      "additionalProperties": false
+    },
+    "attributeMap": {
+      "title": "Attribute map",
+      "description": "The 16 supported Amazon US apparel attributes. Only present attributes appear; absent attributes are reported by the completeness step.",
+      "type": "object",
+      "properties": {
+        "material": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "color": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "size": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "department": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "target_gender": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "age_range_description": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "apparel_size_system": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "apparel_size_class": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "style": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "pattern": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "neck_style": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "sleeve_length": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "fit": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "length": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "care_instructions": {
+          "$ref": "#/$defs/attributeEntry"
+        },
+        "country_of_origin": {
+          "$ref": "#/$defs/attributeEntry"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/ocr-text.schema.json",
+  "title": "OCR text",
+  "schema_version": "1.0",
+  "description": "Normalized document text and pipe tables produced by the extract_text step for downstream attribute extraction.",
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "Full normalized document text."
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/table"
+      },
+      "description": "Tables found in the document, in page order."
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    }
+  },
+  "required": ["text", "tables", "source"],
+  "additionalProperties": false,
+  "$defs": {
+    "table": {
+      "title": "Document table",
+      "description": "One table extracted from a source page.",
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "One-based page number."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Table rows; every row is an array of string cells."
+        }
+      },
+      "required": ["page", "rows"],
+      "additionalProperties": false
+    },
+    "source": {
+      "title": "Document source",
+      "description": "The file the text was extracted from.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Source file name, recorded on evidence spans."
+        },
+        "kind": {
+          "enum": ["text", "image", "pdf"],
+          "description": "Kind of source media."
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional number of pages; omitted when the source has no pages."
+        }
+      },
+      "required": ["name", "kind"],
+      "additionalProperties": false
+    }
+  }
+}

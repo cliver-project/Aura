@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/product-input.schema.json",
+  "title": "Product input",
+  "schema_version": "1.0",
+  "description": "The product to structure: its identifier, source document, and Amazon US listing context. This is the pipeline input object, not a step payload.",
+  "type": "object",
+  "properties": {
+    "product_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable identifier used by every downstream step and the final record."
+    },
+    "source_uri": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Package-relative path to the supplier copy or OCR source document."
+    },
+    "marketplace": {
+      "enum": ["ATVPDKIKX0DER"],
+      "description": "Amazon marketplace id. Phase 1 supports Amazon US only."
+    },
+    "locale": {
+      "enum": ["en_US"],
+      "description": "Listing locale. Phase 1 supports US English only."
+    },
+    "currency": {
+      "enum": ["USD"],
+      "description": "Listing currency. Phase 1 supports US dollars only."
+    },
+    "category_hint": {
+      "enum": ["SHIRT", "DRESS"],
+      "description": "Optional product type suggested by the supplier; category mapping may disagree."
+    }
+  },
+  "required": ["product_id", "source_uri", "marketplace", "locale", "currency"],
+  "additionalProperties": false
+}

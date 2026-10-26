@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/product-record.schema.json",
+  "title": "Product record",
+  "schema_version": "1.0",
+  "description": "The final, compact product record: category, evidence-backed attributes, missing required fields, compliance status, and the review decision. The attribute map is referenced from the product attributes contract instead of being duplicated.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "Record version. Contract changes bump this value."
+    },
+    "product_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Product identifier copied from the pipeline input."
+    },
+    "marketplace": {
+      "enum": ["ATVPDKIKX0DER"],
+      "description": "Amazon marketplace id. Phase 1 supports Amazon US only."
+    },
+    "category": {
+      "$ref": "category-mapping.schema.json"
+    },
+    "attributes": {
+      "$ref": "product-attributes.schema.json#/$defs/attributeMap"
+    },
+    "missing_required": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Required attribute keys that are absent, copied from the completeness report."
+    },
+    "compliance": {
+      "$ref": "compliance-report.schema.json"
+    },
+    "review_required": {
+      "type": "boolean",
+      "description": "True when a human must review the record before it is used."
+    }
+  },
+  "required": [
+    "schema_version",
+    "product_id",
+    "marketplace",
+    "category",
+    "attributes",
+    "missing_required",
+    "compliance",
+    "review_required"
+  ],
+  "additionalProperties": false
+}

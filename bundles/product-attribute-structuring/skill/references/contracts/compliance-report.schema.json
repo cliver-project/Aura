@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/compliance-report.schema.json",
+  "title": "Compliance report",
+  "schema_version": "1.0",
+  "description": "Results of the machine-checkable Amazon US apparel rules for one product record, with one finding per evaluated rule.",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": ["pass", "warning", "block"],
+      "description": "Overall status: block if any finding blocks, else warning if any finding warns, else pass."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "description": "One finding per evaluated rule."
+    }
+  },
+  "required": ["status", "findings"],
+  "additionalProperties": false,
+  "$defs": {
+    "finding": {
+      "title": "Rule finding",
+      "description": "The result of evaluating one compliance rule.",
+      "type": "object",
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rule id from the knowledge rule files."
+        },
+        "severity": {
+          "enum": ["blocking", "warning"],
+          "description": "Severity declared by the rule."
+        },
+        "result": {
+          "enum": ["pass", "warning", "block", "not_applicable"],
+          "description": "Outcome of this evaluation."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable finding."
+        },
+        "evidence_url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Public rule evidence or guidance URL."
+        }
+      },
+      "required": ["rule_id", "severity", "result", "message", "evidence_url"],
+      "additionalProperties": false
+    }
+  }
+}

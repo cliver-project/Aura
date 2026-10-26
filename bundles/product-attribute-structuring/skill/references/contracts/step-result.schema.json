@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/skill-packages/product-attribute-structuring/references/contracts/step-result.schema.json",
+  "title": "Step result envelope",
+  "schema_version": "1.0",
+  "description": "The single JSON object every Flow B step emits. It carries the step payload in data, plus artifacts, evidence, warnings, and a structured error when the step fails.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "Envelope version. Contract changes bump this value."
+    },
+    "skill": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the skill that produced the step result."
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Pipeline step id declared in references/pipeline.json."
+    },
+    "status": {
+      "enum": ["ok", "needs_review", "failed"],
+      "description": "Step outcome. needs_review is routed to human review; failed must carry a structured error."
+    },
+    "data": {
+      "type": "object",
+      "description": "Step payload. Each step validates this object against its own output contract, so the shape is intentionally open here."
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/artifact"
+      },
+      "description": "Files written by the step."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidence"
+      },
+      "description": "Source spans supporting the step output."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Non-fatal problems the reviewer must see."
+    },
+    "error": {
+      "description": "Null on success; a structured error when status is failed.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/error"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "skill",
+    "step",
+    "status",
+    "data",
+    "artifacts",
+    "evidence",
+    "warnings",
+    "error"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "artifact": {
+      "title": "Artifact",
+      "description": "A file produced by a step, addressed by URI and content hash.",
+      "type": "object",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Package-relative, file://, or runtime object-store URI."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Lowercase hexadecimal SHA-256 of the artifact bytes."
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional media type such as application/json or text/plain."
+        }
+      },
+      "required": ["uri", "sha256"],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "title": "Evidence span",
+      "description": "A quote from a source that supports one extracted value.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Source name, usually the input file name."
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Location in the source, such as a character span or page."
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The quoted source text."
+        }
+      },
+      "required": ["source", "locator", "quote"],
+      "additionalProperties": false
+    },
+    "error": {
+      "title": "Structured error",
+      "description": "Machine-readable failure description for a failed step.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable error code."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable failure message."
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional machine-readable error context. Schema version 1.0 reserves this field as an empty object."
+        }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
+}
