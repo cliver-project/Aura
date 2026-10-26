@@ -363,11 +363,13 @@ def _check_format(value: str, fmt: str, path: str) -> dict[str, str] | None:
         valid = match is not None
         if match is not None:
             # Normalize to the strictest form accepted by Python 3.10:
-            # uppercase T, at most six fractional digits, numeric offset.
+            # uppercase T, exactly six fractional digits, numeric offset.
+            # Python 3.10's fromisoformat accepts only 3 or 6 digit
+            # fractions, so pad short fractions and truncate long ones.
             normalized = f"{value[:10]}T{value[11:19]}"
             fraction = match.group("fraction")
             if fraction:
-                normalized += f".{fraction[:6]}"
+                normalized += f".{fraction.ljust(6, '0')[:6]}"
             offset = match.group("offset")
             normalized += "+00:00" if offset in ("Z", "z") else offset
             try:

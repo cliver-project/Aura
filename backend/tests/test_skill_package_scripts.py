@@ -321,6 +321,10 @@ def test_validator_accepts_date_time_forms_on_the_python_310_floor(tmp_path: Pat
     schema = write_json(tmp_path / "s.json", {"type": "string", "format": "date-time"})
     values = (
         "2026-10-26t12:00:00Z",
+        "2026-10-26T12:00:00.1Z",
+        "2026-10-26T12:00:00.123Z",
+        "2026-10-26T12:00:00.12345Z",
+        "2026-10-26T12:00:00.123456Z",
         "2026-10-26T12:00:00.1234567Z",
         "2026-10-26T12:00:00z",
     )
