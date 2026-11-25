@@ -24,7 +24,6 @@ export interface Project {
   kind: ProjectKind;
   pipeline_template: string;
   status: string;
-  ragflow_dataset_ids: string[];
   created_at: string;
   updated_at: string;
   requirement_count: number;
@@ -515,35 +514,6 @@ export interface OnboardingSshInfo {
   any_registered: boolean;
 }
 
-export interface OnboardingRagflowInfo {
-  url: string;
-  web_url: string;
-  account_email: string;
-  account_password_configured: boolean;
-  api_key_configured: boolean;
-  key_valid: boolean;
-  healthy: boolean;
-  error: string;
-}
-
-export interface KnowledgeDataset {
-  id: string;
-  name?: string;
-  description?: string;
-  document_count?: number;
-  chunk_count?: number;
-}
-
-export interface KnowledgeStatus {
-  url: string;
-  web_url: string;
-  configured: boolean;
-  healthy: boolean;
-  key_valid: boolean;
-  dataset_count: number;
-  error: string;
-}
-
 export interface OnboardingStatus {
   completed: boolean;
   os_user: string;
@@ -551,6 +521,5 @@ export interface OnboardingStatus {
   gitea: OnboardingGiteaInfo;
   git: OnboardingGitInfo;
   ssh: OnboardingSshInfo;
-  ragflow: OnboardingRagflowInfo;
   missing: string[];
 }

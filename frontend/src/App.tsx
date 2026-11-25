@@ -14,7 +14,6 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { ExportsPage } from "@/pages/ExportsPage";
 import { HarnessBuilderPage } from "@/pages/HarnessBuilderPage";
 import { HarnessDetailPage } from "@/pages/HarnessDetailPage";
-import { KnowledgePage } from "@/pages/KnowledgePage";
 import { McpServersPage } from "@/pages/McpServersPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
 import { PipelinesPage } from "@/pages/PipelinesPage";
@@ -41,7 +40,6 @@ function AppRoutes() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-        <Route path="/knowledge" element={<KnowledgePage />} />
         <Route path="/requirements/:requirementId" element={<RequirementDetailPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/skills" element={<SkillsPage />} />

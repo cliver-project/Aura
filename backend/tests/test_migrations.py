@@ -50,7 +50,6 @@ def test_offline_upgrade_renders_all_tables() -> None:
     assert "JSON" in sql
     assert "alembic_version" in sql
     assert "env JSON NOT NULL" in sql
-    assert "ragflow_dataset_ids JSON NOT NULL" in sql
     assert "model_usage JSON NOT NULL" in sql
     assert "ADD COLUMN kind VARCHAR(20) DEFAULT 'code' NOT NULL" in sql
     assert "ADD COLUMN template VARCHAR(64)" in sql

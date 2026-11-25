@@ -17,8 +17,6 @@ def test_defaults() -> None:
     assert settings.public_url == "http://127.0.0.1:5273"
     assert settings.frontend_port == 5273
     assert settings.database_admin_url == "http://127.0.0.1:8181"
-    assert settings.ragflow_mcp_url == "http://127.0.0.1:9482/sse"
-    assert settings.ragflow_web_url == "http://127.0.0.1:8180"
     assert settings.database_url == "postgresql+asyncpg://aura:aura@127.0.0.1:5533/aura"
 
 
@@ -27,7 +25,6 @@ def test_local_urls_follow_custom_offset() -> None:
     assert settings.gitea_url == "http://localhost:3025"
     assert settings.public_url == "http://127.0.0.1:5198"
     assert settings.database_admin_url == "http://127.0.0.1:8106"
-    assert settings.ragflow_web_url == "http://127.0.0.1:8105"
     assert settings.database_url == "postgresql+asyncpg://aura:aura@127.0.0.1:5458/aura"
 
 
@@ -107,5 +104,4 @@ def test_environment_port_offset_applies_to_local_defaults(monkeypatch) -> None:
     settings = Settings(_env_file=None)
     assert settings.port_offset == 50
     assert settings.gitea_url == "http://localhost:3050"
-    assert settings.ragflow_mcp_url == "http://127.0.0.1:9432/sse"
     clear_settings_cache()

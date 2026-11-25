@@ -13,19 +13,16 @@ from aura.models import AppSetting
 from aura.services.languages import (
     INITIAL_ONLY_KEYS,
     normalize_gitea_language,
-    normalize_ragflow_language,
 )
 
 SECRET_KEYS = {
     "gitea_token",
     "gitea_password",
-    "ragflow_api_key",
-    "ragflow_account_password",
     "anthropic_auth_token",
     "cliver_api_key",
 }
 MASK = "********"
-INITIAL_DEFAULTS = {"gitea_language": "en-US", "ragflow_language": "en"}
+INITIAL_DEFAULTS = {"gitea_language": "en-US"}
 
 # Keys the UI may change. Infrastructure coordinates that would break the
 # process if changed live (database URL, log directory) stay environment-only.
@@ -60,12 +57,6 @@ EDITABLE_KEYS: tuple[str, ...] = (
     "public_url",
     "database_admin_url",
     "workspace_dir",
-    "ragflow_url",
-    "ragflow_api_key",
-    "ragflow_account_email",
-    "ragflow_account_password",
-    "ragflow_mcp_url",
-    "ragflow_language",
     "default_locale",
     "default_theme",
     "auto_pipeline",
@@ -104,12 +95,6 @@ BASELINE_ATTRS = {
     "public_url": "public_url",
     "database_admin_url": "database_admin_url",
     "workspace_dir": "workspace_dir",
-    "ragflow_url": "ragflow_url",
-    "ragflow_api_key": "ragflow_api_key",
-    "ragflow_account_email": "ragflow_account_email",
-    "ragflow_account_password": "ragflow_account_password",
-    "ragflow_mcp_url": "ragflow_mcp_url",
-    "ragflow_language": "ragflow_language",
     "default_locale": "default_locale",
     "default_theme": "default_theme",
     "auto_pipeline": "auto_pipeline",
@@ -123,7 +108,6 @@ def _baseline(settings: Settings) -> dict[str, Any]:
         values[key] = str(value) if key == "workspace_dir" else value
     for key, normalizer, default in (
         ("gitea_language", normalize_gitea_language, "en-US"),
-        ("ragflow_language", normalize_ragflow_language, "en"),
     ):
         try:
             values[key] = normalizer(values.get(key))
@@ -171,8 +155,6 @@ def environment_keys() -> set[str]:
 def coerce_value(key: str, value: Any, baseline: dict[str, Any]) -> Any:
     if key == "gitea_language":
         return normalize_gitea_language(value)
-    if key == "ragflow_language":
-        return normalize_ragflow_language(value)
     if key == "model_prices":
         from aura.services.pricing import normalize_model_prices
 

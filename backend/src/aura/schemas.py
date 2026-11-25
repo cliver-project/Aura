@@ -7,7 +7,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from aura.config import default_ragflow_url
 from aura.services.project_pipelines import (
     default_pipeline_for_kind,
     validate_project_pipeline,
@@ -56,10 +55,6 @@ class ProjectCreate(BaseModel):
         return self
 
 
-class ProjectUpdate(BaseModel):
-    ragflow_dataset_ids: list[str] | None = None
-
-
 class ProjectPipelineStepOut(BaseModel):
     id: str
     title: str
@@ -86,7 +81,6 @@ class ProjectOut(ORMModel):
     kind: str = "code"
     pipeline_template: str = "code-default"
     status: str
-    ragflow_dataset_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     requirement_count: int = 0
@@ -684,17 +678,6 @@ class OnboardingSshInfo(BaseModel):
     any_registered: bool = False
 
 
-class OnboardingRagflowInfo(BaseModel):
-    url: str
-    web_url: str = ""
-    account_email: str = ""
-    account_password_configured: bool = False
-    api_key_configured: bool = False
-    key_valid: bool = False
-    healthy: bool = False
-    error: str = ""
-
-
 class OnboardingStatus(BaseModel):
     completed: bool
     os_user: str
@@ -702,7 +685,6 @@ class OnboardingStatus(BaseModel):
     gitea: OnboardingGiteaInfo
     git: OnboardingGitInfo
     ssh: OnboardingSshInfo
-    ragflow: OnboardingRagflowInfo
     missing: list[str] = Field(default_factory=list)
 
 
@@ -725,19 +707,3 @@ class GitIdentityRequest(BaseModel):
     user_email: str = Field(min_length=3, max_length=255)
 
 
-class RagflowConfigRequest(BaseModel):
-    url: str = Field(default_factory=default_ragflow_url, min_length=8, max_length=500)
-    api_key: str = ""
-    auto_create: bool = True
-    account_email: str = ""
-    account_password: str = ""
-
-
-class KnowledgeStatus(BaseModel):
-    url: str
-    web_url: str
-    configured: bool = False
-    healthy: bool = False
-    key_valid: bool = False
-    dataset_count: int = 0
-    error: str = ""

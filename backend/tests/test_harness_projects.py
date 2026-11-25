@@ -263,7 +263,6 @@ async def test_sync_commits_and_pushes_builder_changes(
         pipeline_template="harness-builder",
         template=TEMPLATE,
         status="active",
-        ragflow_dataset_ids=[],
         created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
     )
@@ -314,7 +313,6 @@ async def test_project_view_exposes_the_repository(
         pipeline_template="harness-builder",
         template=TEMPLATE,
         status="active",
-        ragflow_dataset_ids=[],
         created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
     )

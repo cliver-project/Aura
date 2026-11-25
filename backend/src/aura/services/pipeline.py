@@ -19,7 +19,6 @@ from aura.models import (
     AgentProfile,
     AgentRun,
     Artifact,
-    McpServer,
     PipelineRun,
     Project,
     Requirement,
@@ -103,21 +102,6 @@ def reusable_pull_request(pull: dict | None, branch: str) -> dict | None:
     if head.get("ref") not in (None, branch):
         return None
     return pull
-
-
-def knowledge_available(
-    runtime: dict,
-    mcp_server_ids: list[str],
-    skill_names: list[str],
-    ragflow_mcp_id: str | None,
-) -> bool:
-    """Only promise knowledge tools to an agent that actually has them."""
-    return (
-        bool(runtime.get("ragflow_api_key"))
-        and bool(ragflow_mcp_id)
-        and ragflow_mcp_id in mcp_server_ids
-        and "knowledge-base" in skill_names
-    )
 
 
 def meaningful_file(path: Path, min_chars: int = 100) -> bool:
@@ -433,17 +417,6 @@ class PipelineEngine:
                 return StageOutcome(success=False, error=f"Missing context for stage {stage}")
             runtime = await SettingsService.effective_raw(session)
             context = self._context(requirement, project, stage)
-            ragflow_server = (
-                await session.execute(select(McpServer).where(McpServer.name == "ragflow"))
-            ).scalar_one_or_none()
-            ragflow_mcp_id = ragflow_server.id if ragflow_server and ragflow_server.enabled else None
-            context.knowledge_enabled = knowledge_available(
-                runtime,
-                list(profile.mcp_server_ids or []),
-                list(profile.skill_names or []),
-                ragflow_mcp_id,
-            )
-            context.knowledge_dataset_ids = list(project.ragflow_dataset_ids or [])
             if stage == "refine":
                 latest = (
                     await session.execute(
@@ -507,20 +480,9 @@ class PipelineEngine:
                     return StageOutcome(success=False, error=f"Missing agent role: {role_key}")
                 profiles[angle] = profile
             context = self._context(requirement, project, "challenge")
-            context.knowledge_dataset_ids = list(project.ragflow_dataset_ids or [])
-            ragflow_server = (
-                await session.execute(select(McpServer).where(McpServer.name == "ragflow"))
-            ).scalar_one_or_none()
-            ragflow_mcp_id = ragflow_server.id if ragflow_server and ragflow_server.enabled else None
 
         async def run_angle(angle: str, profile: AgentProfile) -> AgentOutcome:
             angle_context = StageContext(**{**context.__dict__, "angle": angle})
-            angle_context.knowledge_enabled = knowledge_available(
-                runtime,
-                list(profile.mcp_server_ids or []),
-                list(profile.skill_names or []),
-                ragflow_mcp_id,
-            )
             return await self._run_agent(
                 pipeline_id=pipeline_id,
                 stage_run_id=stage_run_id,

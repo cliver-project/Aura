@@ -55,7 +55,6 @@ class Project(Base, TimestampMixin):
         String(64), default="code-default", nullable=False
     )
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
-    ragflow_dataset_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
 
 
 class Requirement(Base, TimestampMixin):

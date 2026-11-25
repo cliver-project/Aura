@@ -8,13 +8,6 @@ from aura.services.seed import (
     DOCLING_MCP_NAME,
     DOCLING_MCP_SOURCE_URL,
     DOCLING_MCP_VERSION,
-    KNOWLEDGE_ROLE_KEYS,
-    LEGACY_RAGFLOW_MCP_URL,
-    RAGFLOW_MCP_HEADERS,
-    RAGFLOW_MCP_NAME,
-    RAGFLOW_MCP_URL,
-    knowledge_mcp_ids,
-    knowledge_skill_names,
     seed_default_mcp_servers,
 )
 
@@ -37,24 +30,6 @@ def test_pipeline_roles_are_seeded() -> None:
         "code-reviewer",
     }
     assert required <= roles
-
-
-def test_knowledge_roles_include_pipeline_roles() -> None:
-    assert {"ba", "architect", "risk-reviewer", "test-reviewer", "architecture-reviewer"} <= KNOWLEDGE_ROLE_KEYS
-
-
-def test_ragflow_mcp_defaults_use_standalone_sse() -> None:
-    assert RAGFLOW_MCP_URL == "{{ragflow_mcp_url}}"
-    assert RAGFLOW_MCP_HEADERS == {"api_key": "{{ragflow_api_key}}"}
-
-
-def test_knowledge_defaults_are_idempotent() -> None:
-    assert knowledge_skill_names("ba", ["knowledge-base"]) == ["knowledge-base"]
-    assert knowledge_skill_names("ba", []) == ["knowledge-base"]
-    assert knowledge_skill_names("developer", []) == []
-    assert knowledge_mcp_ids("ba", "server-1", ["server-1"]) == ["server-1"]
-    assert knowledge_mcp_ids("ba", "server-1", []) == ["server-1"]
-    assert knowledge_mcp_ids("developer", "server-1", []) == []
 
 
 def test_docling_mcp_definition_is_pinned() -> None:
@@ -115,11 +90,9 @@ def _docling_rows(session: FakeSeedSession) -> list[McpServer]:
 async def test_seeding_twice_adds_one_docling_row() -> None:
     session = FakeSeedSession()
 
-    ragflow = await seed_default_mcp_servers(session)
+    await seed_default_mcp_servers(session)
     await seed_default_mcp_servers(session)
 
-    assert ragflow is not None
-    assert ragflow.name == RAGFLOW_MCP_NAME
     assert [row.name for row in session.added].count(DOCLING_MCP_NAME) == 1
     docling_rows = _docling_rows(session)
     assert len(docling_rows) == 1
@@ -155,11 +128,9 @@ async def test_existing_docling_row_is_never_overwritten() -> None:
     )
     session = FakeSeedSession([existing])
 
-    ragflow = await seed_default_mcp_servers(session)
+    await seed_default_mcp_servers(session)
     await seed_default_mcp_servers(session)
 
-    assert ragflow is not None
-    assert ragflow.name == RAGFLOW_MCP_NAME
     assert [row.name for row in session.added].count(DOCLING_MCP_NAME) == 0
     assert _docling_rows(session) == [existing]
     assert existing.transport == "http"
@@ -169,22 +140,3 @@ async def test_existing_docling_row_is_never_overwritten() -> None:
     assert existing.version == "0.0.1"
     assert existing.license == "Apache-2.0"
     assert existing.health_check == {}
-
-
-async def test_legacy_ragflow_url_and_headers_are_repaired() -> None:
-    existing = McpServer(
-        name=RAGFLOW_MCP_NAME,
-        description="",
-        transport="http",
-        url=LEGACY_RAGFLOW_MCP_URL,
-        headers={"Authorization": "Bearer old"},
-        enabled=True,
-    )
-    session = FakeSeedSession([existing])
-
-    ragflow = await seed_default_mcp_servers(session)
-
-    assert ragflow is existing
-    assert existing.url == RAGFLOW_MCP_URL
-    assert existing.transport == "sse"
-    assert existing.headers == RAGFLOW_MCP_HEADERS

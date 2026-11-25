@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  BookOpen,
   Bot,
   Database,
   FolderGit2,
@@ -24,7 +23,6 @@ import { ThemeToggle } from "@/theme/ThemeToggle";
 const NAV = [
   { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
   { to: "/projects", labelKey: "nav.projects", icon: FolderGit2 },
-  { to: "/knowledge", labelKey: "nav.knowledge", icon: BookOpen },
   { to: "/agents", labelKey: "nav.agents", icon: Bot },
   { to: "/skills", labelKey: "nav.skills", icon: Sparkles },
   { to: "/pipelines", labelKey: "nav.pipelines", icon: Workflow },

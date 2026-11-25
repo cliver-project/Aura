@@ -5,7 +5,6 @@ import pytest
 from aura.services.pipeline import (
     STAGES,
     PipelineEngine,
-    knowledge_available,
     meaningful_file,
     report_verdict,
     reusable_pull_request,
@@ -19,15 +18,6 @@ def test_delivered_requirement_cannot_start_again() -> None:
     assert "delivered" in (start_block_reason("done") or "").lower()
     assert start_block_reason("in_review") is None
     assert start_block_reason("rejected") is None
-
-
-def test_knowledge_available_requires_key_mcp_and_skill() -> None:
-    runtime = {"ragflow_api_key": "key"}
-    assert knowledge_available(runtime, ["server-1"], ["knowledge-base"], "server-1") is True
-    assert knowledge_available({}, ["server-1"], ["knowledge-base"], "server-1") is False
-    assert knowledge_available(runtime, [], ["knowledge-base"], "server-1") is False
-    assert knowledge_available(runtime, ["server-1"], [], "server-1") is False
-    assert knowledge_available(runtime, ["server-1"], ["knowledge-base"], None) is False
 
 
 def test_full_stage_sequence() -> None:

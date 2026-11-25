@@ -34,13 +34,11 @@ def test_secrets_are_masked() -> None:
     masked = mask_values(
         {
             "gitea_token": "super-secret",
-            "ragflow_api_key": "",
             "anthropic_auth_token": "provider-secret",
             "gitea_url": "x",
         }
     )
     assert masked["gitea_token"] == MASK
-    assert masked["ragflow_api_key"] == ""
     assert masked["anthropic_auth_token"] == MASK
     assert masked["gitea_url"] == "x"
 
@@ -53,23 +51,18 @@ def test_environment_keys_are_detected(monkeypatch) -> None:
 
 def test_baseline_normalizes_language_aliases(monkeypatch) -> None:
     monkeypatch.setenv("AURA_GITEA_LANGUAGE", "Chinese")
-    monkeypatch.setenv("AURA_RAGFLOW_LANGUAGE", "zh-Hant")
     clear_settings_cache()
     try:
         baseline = SettingsService.baseline()
         assert baseline["gitea_language"] == "zh-CN"
-        assert baseline["ragflow_language"] == "zh-Hant"
     finally:
         clear_settings_cache()
 
 
 def test_language_keys_are_initial_only(monkeypatch) -> None:
     monkeypatch.setenv("AURA_GITEA_LANGUAGE", "zh-CN")
-    monkeypatch.setenv("AURA_RAGFLOW_LANGUAGE", "zh-Hans")
     assert "gitea_language" not in environment_keys()
-    assert "ragflow_language" not in environment_keys()
     assert coerce_value("gitea_language", "Chinese", {"gitea_language": "en-US"}) == "zh-CN"
-    assert coerce_value("ragflow_language", "Chinese", {"ragflow_language": "en"}) == "zh-Hans"
 
 
 def test_coercion_follows_baseline_type() -> None:
@@ -144,7 +137,6 @@ async def test_effective_raw_rebases_local_database_urls(monkeypatch) -> None:
     session = _FakeSession(
         [
             _FakeAppSetting("gitea_url", "http://localhost:3000"),
-            _FakeAppSetting("ragflow_url", "http://127.0.0.1:9380/"),
             _FakeAppSetting("database_admin_url", "http://db-admin.example.com:8081"),
         ]
     )
@@ -153,5 +145,4 @@ async def test_effective_raw_rebases_local_database_urls(monkeypatch) -> None:
     finally:
         clear_settings_cache()
     assert values["gitea_url"] == "http://localhost:3100"
-    assert values["ragflow_url"] == "http://127.0.0.1:9480/"
     assert values["database_admin_url"] == "http://db-admin.example.com:8081"

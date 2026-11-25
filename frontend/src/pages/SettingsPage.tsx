@@ -46,12 +46,6 @@ const EDITABLE = [
   "workspace_dir",
   "public_url",
   "database_admin_url",
-  "ragflow_url",
-  "ragflow_api_key",
-  "ragflow_account_email",
-  "ragflow_account_password",
-  "ragflow_mcp_url",
-  "ragflow_language",
   "default_locale",
   "default_theme",
   "auto_pipeline",
@@ -440,13 +434,6 @@ export function SettingsPage() {
               { value: "zh-TW", label: "繁體中文" },
             ],
           })}
-          {field("ragflow_language", "settings.ragflowLanguage", {
-            select: [
-              { value: "en", label: "English" },
-              { value: "zh-Hans", label: "简体中文" },
-              { value: "zh-Hant", label: "繁體中文" },
-            ],
-          })}
         </CardContent>
       </Card>
 
@@ -476,29 +463,6 @@ export function SettingsPage() {
               <ExternalLink className="size-4" /> {t("settings.openDatabase")}
             </a>
           </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.groupKnowledge")}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          {field("ragflow_url", "settings.ragflowUrl")}
-          {field("ragflow_api_key", "settings.ragflowApiKey", {
-            secret: true,
-            hintKey: "settings.secretHint",
-          })}
-          {field("ragflow_account_email", "settings.ragflowAccountEmail", {
-            hintKey: "settings.ragflowAccountHint",
-          })}
-          {field("ragflow_account_password", "settings.ragflowAccountPassword", {
-            secret: true,
-            hintKey: "settings.ragflowAccountPasswordHint",
-          })}
-          {field("ragflow_mcp_url", "settings.ragflowMcpUrl", {
-            hintKey: "settings.ragflowMcpUrlHint",
-          })}
         </CardContent>
       </Card>
 

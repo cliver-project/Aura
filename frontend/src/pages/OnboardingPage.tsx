@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PasswordInput } from "@/components/ui/password-input";
 import { Select } from "@/components/ui/select";
 import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { cn } from "@/lib/utils";
@@ -74,12 +73,6 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
       "",
   );
   const [applyGit, setApplyGit] = useState(true);
-  const [ragflowUrl, setRagflowUrl] = useState(initialStatus.ragflow.url);
-  const [ragflowApiKey, setRagflowApiKey] = useState("");
-  const [ragflowAccountEmail, setRagflowAccountEmail] = useState(
-    initialStatus.ragflow.account_email || initialStatus.suggested.email,
-  );
-  const [ragflowAccountPassword, setRagflowAccountPassword] = useState("");
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -153,24 +146,6 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
     onError,
   });
 
-  const configureRagflow = useMutation({
-    mutationFn: async () =>
-      (
-        await api.post<OnboardingStatus>("/onboarding/ragflow", {
-          url: ragflowUrl,
-          api_key: ragflowApiKey,
-          auto_create: true,
-          account_email: ragflowAccountEmail,
-          account_password: ragflowAccountPassword,
-        })
-      ).data,
-    onSuccess: async (next) => {
-      await applyStatus(next);
-      toast.success(t("onboarding.ragflowSaved"));
-    },
-    onError,
-  });
-
   const complete = useMutation({
     mutationFn: async () => (await api.post<OnboardingStatus>("/onboarding/complete")).data,
     onSuccess: async (next) => {
@@ -184,7 +159,6 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
   const identityDone = !status.missing.includes("gitea_identity");
   const sshDone = !status.missing.includes("ssh_key");
   const gitDone = !status.missing.includes("git_identity");
-  const ragflowDone = !status.missing.includes("ragflow");
   const allDone = status.missing.length === 0;
   const selectedKeyInfo = status.ssh.keys.find((key) => key.path === selectedKey);
 
@@ -391,94 +365,6 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
 
           <Step
             index={4}
-            title={t("onboarding.stepRagflow")}
-            description={t("onboarding.stepRagflowDesc")}
-            done={ragflowDone}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="onboarding-ragflow-url">{t("onboarding.ragflowUrl")}</Label>
-              <Input
-                id="onboarding-ragflow-url"
-                value={ragflowUrl}
-                onChange={(event) => setRagflowUrl(event.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">{t("onboarding.ragflowHint")}</p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="onboarding-ragflow-account-email">
-                  {t("onboarding.ragflowAccountEmail")}
-                </Label>
-                <Input
-                  id="onboarding-ragflow-account-email"
-                  type="email"
-                  value={ragflowAccountEmail}
-                  onChange={(event) => setRagflowAccountEmail(event.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="onboarding-ragflow-account-password">
-                  {t("onboarding.ragflowAccountPassword")}
-                </Label>
-                <PasswordInput
-                  id="onboarding-ragflow-account-password"
-                  value={ragflowAccountPassword}
-                  placeholder={t("onboarding.ragflowAccountPasswordPlaceholder")}
-                  onChange={(event) => setRagflowAccountPassword(event.target.value)}
-                />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">{t("onboarding.ragflowAccountHint")}</p>
-            <div className="space-y-2">
-              <Label htmlFor="onboarding-ragflow-key">{t("onboarding.ragflowApiKey")}</Label>
-              <PasswordInput
-                id="onboarding-ragflow-key"
-                value={ragflowApiKey}
-                placeholder={t("onboarding.ragflowKeyOptional")}
-                onChange={(event) => setRagflowApiKey(event.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">{t("onboarding.ragflowKeyHint")}</p>
-              {status.ragflow.account_password_configured ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("onboarding.ragflowPasswordConfigured")}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={() => configureRagflow.mutate()}
-                disabled={!ragflowUrl.trim() || configureRagflow.isPending}
-              >
-                {configureRagflow.isPending
-                  ? t("onboarding.configuringRagflow")
-                  : t("onboarding.configureRagflow")}
-              </Button>
-              <Badge variant={status.ragflow.healthy ? "success" : "warning"}>
-                {status.ragflow.healthy
-                  ? t("onboarding.ragflowHealthy")
-                  : t("onboarding.ragflowOffline")}
-              </Badge>
-              {status.ragflow.api_key_configured ? (
-                <Badge variant="success">{t("onboarding.ragflowKeySaved")}</Badge>
-              ) : null}
-            </div>
-            {status.ragflow.web_url ? (
-              <a
-                className="text-xs text-blue-600 hover:underline dark:text-blue-400"
-                href={status.ragflow.web_url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("onboarding.openRagflow")}
-              </a>
-            ) : null}
-            {status.ragflow.error ? (
-              <p className="text-xs text-destructive">{status.ragflow.error}</p>
-            ) : null}
-          </Step>
-
-          <Step
-            index={5}
             title={t("onboarding.stepFinish")}
             description={t("onboarding.stepFinishDesc")}
             done={allDone && status.completed}
@@ -488,7 +374,6 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
                 ["gitea_identity", t("onboarding.missingGitea")],
                 ["ssh_key", t("onboarding.missingSsh")],
                 ["git_identity", t("onboarding.missingGit")],
-                ["ragflow", t("onboarding.missingRagflow")],
               ].map(([key, label]) => (
                 <div key={key} className="flex items-center gap-2">
                   {status.missing.includes(key) ? (

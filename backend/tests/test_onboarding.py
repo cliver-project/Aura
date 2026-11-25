@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-from aura.config import clear_settings_cache, default_ragflow_url
 from aura.services.onboarding import (
     OnboardingError,
     find_key_by_path,
@@ -62,28 +61,9 @@ def test_reuse_existing_key_only_for_same_account() -> None:
     assert reuse_existing_key("", "", "a@b.c", "a@b.c") is False
 
 
-def test_ragflow_info_does_not_expose_passwords() -> None:
-    from aura.schemas import OnboardingRagflowInfo
-
-    assert "admin_password" not in OnboardingRagflowInfo.model_fields
-    assert "agent_password" not in OnboardingRagflowInfo.model_fields
-    assert "account_password" not in OnboardingRagflowInfo.model_fields
-
-
 def test_generate_ssh_key(tmp_path) -> None:
     keys = generate_ssh_key("aoingl@gmail.com", tmp_path)
     assert len(keys) == 1
     assert (tmp_path / ".ssh" / "id_ed25519").exists()
     assert (tmp_path / ".ssh" / "id_ed25519.pub").exists()
 
-
-def test_ragflow_defaults_follow_port_offset(monkeypatch) -> None:
-    from aura.schemas import RagflowConfigRequest
-
-    monkeypatch.setenv("AURA_PORT_OFFSET", "25")
-    clear_settings_cache()
-    try:
-        assert default_ragflow_url() == "http://127.0.0.1:9405"
-        assert RagflowConfigRequest().url == "http://127.0.0.1:9405"
-    finally:
-        clear_settings_cache()

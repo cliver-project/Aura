@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aura.config import get_settings
 from aura.db import get_session
 from aura.schemas import HealthOut, ServiceStatus
-from aura.services.settings_service import SettingsService
 
 router = APIRouter(tags=["health"])
 
@@ -56,31 +55,12 @@ def _check_claude() -> ServiceStatus:
     )
 
 
-async def _check_ragflow(session: AsyncSession) -> ServiceStatus:
-    runtime = await SettingsService.effective_raw(session)
-    settings = get_settings()
-    ragflow_url = str(runtime.get("ragflow_url") or "")
-    if not ragflow_url:
-        return ServiceStatus(name="ragflow", status="off", detail="Not configured", url="")
-    url = f"{ragflow_url.rstrip('/')}/api/v1/system/healthz"
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-        return ServiceStatus(
-            name="ragflow", status="ok", detail="RAGFlow reachable", url=settings.ragflow_web_url or ragflow_url
-        )
-    except Exception as exc:  # noqa: BLE001
-        return ServiceStatus(name="ragflow", status="error", detail=str(exc)[:300], url=ragflow_url)
-
-
 @router.get("/api/health", response_model=HealthOut)
 async def health(session: Annotated[AsyncSession, Depends(get_session)]) -> HealthOut:
     services = [
         await _check_database(session),
         await _check_gitea(),
         _check_claude(),
-        await _check_ragflow(session),
     ]
     overall = "ok" if all(service.status in {"ok", "off"} for service in services) else "degraded"
     return HealthOut(status=overall, services=services)

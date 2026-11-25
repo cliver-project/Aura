@@ -112,7 +112,6 @@ def _project_out(kind: str, pipeline: str, template: str) -> ProjectOut:
         kind=kind,
         pipeline_template=pipeline,
         status="active",
-        ragflow_dataset_ids=[],
         created_at=now,
         updated_at=now,
         requirement_count=0,

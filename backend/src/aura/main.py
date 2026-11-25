@@ -25,7 +25,6 @@ from aura.api import (
     exports,
     harnesses,
     health,
-    knowledge,
     mcp,
     onboarding,
     pipeline,
@@ -44,7 +43,6 @@ from aura.migrate import ensure_current_revision
 from aura.services.mcp_service import cleanup_runtime_configs
 from aura.services.pipeline_templates import seed_pipeline_templates
 from aura.services.seed import (
-    apply_knowledge_defaults,
     reconcile_stale_runs,
     seed_default_agents,
     seed_default_mcp_servers,
@@ -61,7 +59,6 @@ async def lifespan(app: FastAPI):
             cleanup_runtime_configs()
             await seed_default_mcp_servers(session)
             await seed_default_agents(session)
-            await apply_knowledge_defaults(session)
             await seed_pipeline_templates(session)
             await reconcile_stale_runs(session)
         yield
@@ -91,7 +88,6 @@ def create_app(startup: bool = True) -> FastAPI:
     app.add_middleware(RequestMetaMiddleware)
     app.include_router(health.router)
     app.include_router(onboarding.router)
-    app.include_router(knowledge.router)
     app.include_router(settings_api.router)
     app.include_router(projects.router)
     app.include_router(project_pipelines.router)

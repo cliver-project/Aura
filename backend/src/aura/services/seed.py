@@ -5,12 +5,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.models import AgentProfile, AppSetting, McpServer
+from aura.models import AgentProfile, McpServer
 
-RAGFLOW_MCP_NAME = "ragflow"
-RAGFLOW_MCP_URL = "{{ragflow_mcp_url}}"
-RAGFLOW_MCP_HEADERS = {"api_key": "{{ragflow_api_key}}"}
-LEGACY_RAGFLOW_MCP_URL = "{{ragflow_url}}/api/v1/mcp"
 DOCLING_MCP_NAME = "docling"
 DOCLING_MCP_VERSION = "2.2.1"
 DOCLING_MCP_ARGS = ["--from", "docling-mcp[local]==2.2.1", "docling-mcp-server", "--transport", "stdio"]
@@ -22,23 +18,6 @@ DOCLING_MCP_HEALTH_CHECK = {
     "tool": "convert_document_into_docling_document",
     "expected": "a document_key is returned, then Markdown is exported",
 }
-KNOWLEDGE_SKILL = "knowledge-base"
-KNOWLEDGE_DEFAULTS_KEY = "knowledge_defaults_applied"
-KNOWLEDGE_ROLE_KEYS = frozenset(
-    {"ba", "architect", "risk-reviewer", "test-reviewer", "architecture-reviewer"}
-)
-
-
-def knowledge_skill_names(role_key: str, existing: list[str]) -> list[str]:
-    if role_key not in KNOWLEDGE_ROLE_KEYS or KNOWLEDGE_SKILL in existing:
-        return list(existing)
-    return [*existing, KNOWLEDGE_SKILL]
-
-
-def knowledge_mcp_ids(role_key: str, ragflow_id: str, existing: list[str]) -> list[str]:
-    if role_key not in KNOWLEDGE_ROLE_KEYS or not ragflow_id or ragflow_id in existing:
-        return list(existing)
-    return [*existing, ragflow_id]
 
 COMMON_RULES = """
 You are an autonomous agent inside Aura, a local single-user development center.
@@ -199,36 +178,15 @@ DEFAULT_AGENTS: list[dict[str, object]] = [
 ]
 
 
-async def seed_default_mcp_servers(session: AsyncSession) -> McpServer | None:
-    """Create the built-in RAGFlow and Docling MCP server rows if missing.
+async def seed_default_mcp_servers(session: AsyncSession) -> None:
+    """Create the built-in Docling MCP server row if missing.
 
-    Returns the RAGFlow row because agent seeding links knowledge roles to it.
-    Existing rows are never overwritten, except the legacy RAGFlow URL/header repair.
+    Existing rows are never overwritten.
     """
     servers = {
         server.name: server
         for server in (await session.execute(select(McpServer))).scalars().all()
     }
-
-    ragflow = servers.get(RAGFLOW_MCP_NAME)
-    if ragflow is None:
-        ragflow = McpServer(
-            name=RAGFLOW_MCP_NAME,
-            description="RAGFlow knowledge base retrieval, configured from Aura settings.",
-            transport="sse",
-            url=RAGFLOW_MCP_URL,
-            headers=dict(RAGFLOW_MCP_HEADERS),
-            enabled=True,
-        )
-        session.add(ragflow)
-        await session.commit()
-        await session.refresh(ragflow)
-        servers[RAGFLOW_MCP_NAME] = ragflow
-    elif ragflow.url in ("", LEGACY_RAGFLOW_MCP_URL):
-        ragflow.url = RAGFLOW_MCP_URL
-        ragflow.transport = "sse"
-        ragflow.headers = dict(RAGFLOW_MCP_HEADERS)
-        await session.commit()
 
     if DOCLING_MCP_NAME not in servers:
         docling = McpServer(
@@ -249,58 +207,26 @@ async def seed_default_mcp_servers(session: AsyncSession) -> McpServer | None:
         await session.commit()
         await session.refresh(docling)
 
-    return ragflow
-
 
 async def seed_default_agents(session: AsyncSession) -> None:
     """Insert built-in agent profiles that do not exist yet."""
-    ragflow = (
-        await session.execute(select(McpServer).where(McpServer.name == RAGFLOW_MCP_NAME))
-    ).scalar_one_or_none()
     existing = set((await session.execute(select(AgentProfile.role_key))).scalars().all())
     for definition in DEFAULT_AGENTS:
         role_key = str(definition["role_key"])
         if role_key in existing:
             continue
-        skill_names = knowledge_skill_names(role_key, list(definition["skill_names"]))  # type: ignore[arg-type]
-        mcp_ids = knowledge_mcp_ids(role_key, ragflow.id if ragflow else "", [])
         session.add(
             AgentProfile(
                 name=str(definition["name"]),
                 role_key=role_key,
                 description=str(definition["description"]),
                 system_prompt=str(definition["system_prompt"]),
-                skill_names=skill_names,
-                mcp_server_ids=mcp_ids,
+                skill_names=list(definition["skill_names"]),  # type: ignore[arg-type]
+                mcp_server_ids=[],
                 is_builtin=True,
                 enabled=True,
             )
         )
-    await session.commit()
-
-
-async def apply_knowledge_defaults(session: AsyncSession) -> None:
-    """Backfill knowledge access into existing built-in profiles once."""
-    marker = await session.get(AppSetting, KNOWLEDGE_DEFAULTS_KEY)
-    if marker is not None:
-        return
-    ragflow = (
-        await session.execute(select(McpServer).where(McpServer.name == RAGFLOW_MCP_NAME))
-    ).scalar_one_or_none()
-    profiles = (
-        await session.execute(select(AgentProfile).where(AgentProfile.is_builtin.is_(True)))
-    ).scalars()
-    for profile in profiles:
-        if profile.role_key not in KNOWLEDGE_ROLE_KEYS:
-            continue
-        profile.skill_names = knowledge_skill_names(profile.role_key, list(profile.skill_names or []))
-        if ragflow is not None:
-            profile.mcp_server_ids = knowledge_mcp_ids(
-                profile.role_key,
-                ragflow.id,
-                list(profile.mcp_server_ids or []),
-            )
-    session.add(AppSetting(key=KNOWLEDGE_DEFAULTS_KEY, value=True))
     await session.commit()
 
 

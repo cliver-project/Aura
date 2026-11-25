@@ -31,57 +31,6 @@ class StageContext:
     spec_path: str = ""
     verification_report_path: str = ""
     review_paths: list[str] = field(default_factory=list)
-    knowledge_enabled: bool = False
-    knowledge_dataset_ids: list[str] = field(default_factory=list)
-
-
-KNOWLEDGE_HINTS = {
-    "refine": "Search for business rules, domain terminology, prior requirements, and constraints.",
-    "spec": "Search for architecture decisions, existing interfaces, conventions, and deployment limits.",
-    "challenge": "Search for past incidents, security policies, edge cases, and previous failures.",
-    "consolidate": "Search for prior decisions and accepted trade-offs the reviews depend on.",
-    "implement": "Search when project conventions or prior decisions would change your implementation.",
-    "verify": "Search when project conventions or prior decisions affect expected behavior.",
-    "code_review": "Search when project conventions or prior decisions affect the review.",
-}
-
-
-def _knowledge_section(context: StageContext, stage: str) -> str:
-    if not context.knowledge_enabled:
-        return ""
-    if context.knowledge_dataset_ids:
-        ids = ", ".join(context.knowledge_dataset_ids)
-        scope = (
-            f"Bound dataset IDs: {ids}. Pass them as `dataset_ids` to `ragflow_retrieval`."
-        )
-    else:
-        scope = (
-            "No datasets are bound to this project. Call `ragflow_list_datasets` first, "
-            "then pass all returned dataset IDs as `dataset_ids` to `ragflow_retrieval`; "
-            "the tool also searches across all datasets when the list is omitted."
-        )
-    hint = KNOWLEDGE_HINTS.get(stage, "Search when project knowledge would change your work.")
-    if stage in {"implement", "verify", "code_review"}:
-        return f"""
-Knowledge base:
-- You have the `ragflow` MCP server with `ragflow_list_datasets` and `ragflow_retrieval`.
-- Use the `knowledge-base` skill when project knowledge would change your work. {hint}
-- {scope}
-- Retrieval is optional for this stage. An unavailable or empty knowledge base must
-  never block the stage.
-"""
-    return f"""
-Knowledge base:
-- You have the `ragflow` MCP server with `ragflow_list_datasets` and `ragflow_retrieval`.
-- Use the `knowledge-base` skill. {hint}
-- {scope}
-- Before writing the deliverable, run at least one focused `ragflow_retrieval` query.
-- Add a `## Knowledge base references` section listing each dataset ID, document ID,
-  and a short quote you used. If retrieval returns nothing relevant, write
-  "No relevant knowledge base results" and continue.
-- Retrieval is supporting context. An unavailable or empty knowledge base must
-  never block the stage.
-"""
 
 
 def _header(context: StageContext, stage: str) -> str:
@@ -97,8 +46,7 @@ Deliverable: {STAGE_DELIVERABLES[stage].format(key=context.requirement_key, angl
 
 Use the skills available in .claude/skills. Read the requirement document and
 the existing repository before writing. Do not ask questions. Make reasonable
-assumptions and record them in your deliverable. Write everything in English.
-{_knowledge_section(context, stage)}"""
+assumptions and record them in your deliverable. Write everything in English."""
 
 
 def _require_path(context: StageContext, path: str) -> str:

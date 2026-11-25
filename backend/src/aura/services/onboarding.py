@@ -14,24 +14,21 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.config import default_ragflow_url, get_settings
+from aura.config import get_settings
 from aura.models import AppSetting
 from aura.schemas import (
     GiteaIdentityRequest,
     GitIdentityRequest,
     OnboardingGiteaInfo,
     OnboardingGitInfo,
-    OnboardingRagflowInfo,
     OnboardingSshInfo,
     OnboardingSshKey,
     OnboardingStatus,
     OnboardingSuggested,
-    RagflowConfigRequest,
 )
 from aura.services.gitea import GiteaError
-from aura.services.languages import apply_gitea_language, apply_ragflow_language
+from aura.services.languages import apply_gitea_language
 from aura.services.projects import gitea_client
-from aura.services.ragflow import RagflowClient, RagflowError
 from aura.services.settings_service import SettingsService
 
 ONBOARDING_KEY = "onboarding_completed"
@@ -265,43 +262,6 @@ async def _gitea_user_info(client, username: str) -> tuple[OnboardingGiteaInfo, 
     )
 
 
-async def _ragflow_info(runtime: dict) -> OnboardingRagflowInfo:
-    settings = get_settings()
-    url = str(runtime.get("ragflow_url") or default_ragflow_url()).rstrip("/")
-    key = str(runtime.get("ragflow_api_key") or "")
-    suggested_email = suggest_identity().email
-    account_email = str(runtime.get("ragflow_account_email") or suggested_email)
-    account_password = str(
-        runtime.get("ragflow_account_password")
-        or settings.ragflow_account_password
-        or settings.gitea_password
-    )
-    info = OnboardingRagflowInfo(
-        url=url,
-        web_url=settings.ragflow_web_url,
-        account_email=account_email,
-        account_password_configured=bool(account_password),
-        api_key_configured=bool(key),
-    )
-    client = RagflowClient(
-        url,
-        api_key=key,
-        account_email=account_email,
-        account_password=account_password,
-        timeout=5.0,
-    )
-    try:
-        info.healthy = await client.health()
-        if not info.healthy:
-            info.error = "RAGFlow is not reachable at this URL."
-        elif key:
-            await client.list_datasets(page_size=1)
-            info.key_valid = True
-    except RagflowError as exc:
-        info.error = str(exc)[:300]
-    return info
-
-
 async def get_status(session: AsyncSession) -> OnboardingStatus:
     runtime = await SettingsService.effective_raw(session)
     os_user = getpass.getuser()
@@ -336,13 +296,11 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
 
     identity_ok = bool(gitea_info.exists and gitea_info.full_name.strip() and gitea_info.email.strip())
     git_ok = bool(git_name and git_email and matches_gitea)
-    ragflow_info = await _ragflow_info(runtime)
-    ragflow_ok = ragflow_info.healthy and ragflow_info.key_valid
-    inferred = identity_ok and ssh_info.any_registered and git_ok and ragflow_ok
+    inferred = identity_ok and ssh_info.any_registered and git_ok
 
     row = await session.get(AppSetting, ONBOARDING_KEY)
     if row is not None:
-        completed = bool(row.value) and ragflow_ok
+        completed = bool(row.value)
     else:
         completed = inferred
         if completed:
@@ -356,8 +314,6 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
         missing.append("ssh_key")
     if not git_ok:
         missing.append("git_identity")
-    if not ragflow_ok:
-        missing.append("ragflow")
 
     return OnboardingStatus(
         completed=completed,
@@ -366,7 +322,6 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
         gitea=gitea_info,
         git=git_info,
         ssh=ssh_info,
-        ragflow=ragflow_info,
         missing=missing,
     )
 
@@ -487,74 +442,6 @@ async def set_git_identity(session: AsyncSession, request: GitIdentityRequest) -
         _run(["git", "config", "--global", "user.email", email])
     except OnboardingError as exc:
         raise OnboardingError(f"Could not update global Git config: {exc}", 500) from exc
-    return await get_status(session)
-
-
-async def configure_ragflow(session: AsyncSession, request: RagflowConfigRequest) -> OnboardingStatus:
-    settings = get_settings()
-    runtime = await SettingsService.effective_raw(session)
-    url = request.url.strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        raise OnboardingError("RAGFlow URL must start with http:// or https://.")
-    suggested_email = suggest_identity().email
-    account_email = request.account_email.strip() or str(
-        runtime.get("ragflow_account_email") or suggested_email
-    )
-    if not account_email:
-        raise OnboardingError("RAGFlow account email is required.")
-    if not EMAIL_RE.match(account_email):
-        raise OnboardingError("Tenant email is not a valid email address.")
-    account_password = request.account_password or str(
-        runtime.get("ragflow_account_password")
-        or settings.ragflow_account_password
-        or settings.gitea_password
-        or "aura"
-    )
-    client = RagflowClient(
-        url,
-        api_key=request.api_key.strip(),
-        account_email=account_email,
-        account_password=account_password,
-        timeout=10.0,
-    )
-    try:
-        if not await client.health():
-            raise OnboardingError("RAGFlow is not reachable. Start it with `make rag-up` and try again.")
-        existing_key = str(runtime.get("ragflow_api_key") or "")
-        existing_email = str(runtime.get("ragflow_account_email") or "")
-        key = request.api_key.strip()
-        if key:
-            client.api_key = key
-            await client.list_datasets(page_size=1)
-        elif reuse_existing_key(key, existing_key, account_email, existing_email):
-            client.api_key = existing_key
-            await client.list_datasets(page_size=1)
-            key = existing_key
-        elif request.auto_create:
-            key = await client.create_api_key(name="aura")
-        else:
-            raise OnboardingError("Paste a RAGFlow API key or enable auto-create.")
-    except RagflowError as exc:
-        raise OnboardingError(
-            f"RAGFlow setup failed: {exc}. You can also create an API key in the "
-            f"RAGFlow UI at {settings.ragflow_web_url} and paste it here.",
-            502,
-        ) from exc
-
-    await SettingsService.update(
-        session,
-        {
-            "ragflow_url": url,
-            "ragflow_api_key": key,
-            "ragflow_account_email": account_email,
-            "ragflow_account_password": account_password,
-        },
-    )
-    updated_runtime = await SettingsService.effective_raw(session)
-    await apply_ragflow_language(
-        updated_runtime,
-        str(updated_runtime.get("ragflow_language") or settings.ragflow_language),
-    )
     return await get_status(session)
 
 

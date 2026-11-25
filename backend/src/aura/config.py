@@ -36,9 +36,6 @@ LOCAL_URL_BASE_PORTS: dict[str, int] = {
     "gitea_url": 3000,
     "public_url": 5173,
     "database_admin_url": 8081,
-    "ragflow_url": 9380,
-    "ragflow_mcp_url": 9382,
-    "ragflow_web_url": 8080,
 }
 
 DATABASE_BASE_PORT = 5433
@@ -86,11 +83,6 @@ def rebase_database_url(value: str, port: int) -> str:
     if url.host not in LOCAL_HOSTNAMES:
         return value
     return url.set(port=port).render_as_string(hide_password=False)
-
-
-def default_ragflow_url() -> str:
-    """Default local RAGFlow API URL for the configured port offset."""
-    return f"http://127.0.0.1:{9380 + get_settings().port_offset}"
 
 
 class Settings(PlaybookSettings):
@@ -161,15 +153,6 @@ class Settings(PlaybookSettings):
     claude_code_auto_compact_window: str = ""
     claude_code_disable_unknown_model_window_enforcement: bool = False
     model_prices: dict[str, dict[str, float]] = {}
-
-    ragflow_url: str = ""
-    ragflow_api_key: str = ""
-    ragflow_account_email: str = ""
-    # Empty means: use AURA_GITEA_PASSWORD, then the local "aura" fallback.
-    ragflow_account_password: str = ""
-    ragflow_mcp_url: str = "http://127.0.0.1:9382/sse"
-    ragflow_language: str = "en"
-    ragflow_web_url: str = "http://127.0.0.1:8080"
 
     default_locale: str = "en"
     default_theme: str = "system"

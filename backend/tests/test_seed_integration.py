@@ -17,9 +17,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from aura import alembic as migrations
-from aura.models import AgentProfile
+from aura.models import AgentProfile, McpServer
 from aura.services.seed import (
-    apply_knowledge_defaults,
     seed_default_agents,
     seed_default_mcp_servers,
 )
@@ -46,7 +45,7 @@ def _drop_scratch(admin_dsn: str, database: str) -> None:
         connection.execute(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
 
 
-def test_seed_and_knowledge_defaults_are_idempotent() -> None:
+def test_seeding_is_idempotent() -> None:
     admin_dsn, database, sync_url = _create_scratch()
     async_url = make_url(sync_url).set(drivername="postgresql+asyncpg").render_as_string(
         hide_password=False
@@ -58,33 +57,31 @@ def test_seed_and_knowledge_defaults_are_idempotent() -> None:
             session_factory = async_sessionmaker(engine, expire_on_commit=False)
             try:
                 async with session_factory() as session:
-                    server = await seed_default_mcp_servers(session)
-                    assert server is not None
-                    assert server.transport == "sse"
-                    assert server.url == "{{ragflow_mcp_url}}"
-                    assert server.headers == {"api_key": "{{ragflow_api_key}}"}
+                    await seed_default_mcp_servers(session)
+
+                    docling = (
+                        await session.execute(
+                            select(McpServer).where(McpServer.name == "docling")
+                        )
+                    ).scalar_one()
+                    assert docling.transport == "stdio"
+                    assert docling.command == "uvx"
 
                     await seed_default_agents(session)
-                    await apply_knowledge_defaults(session)
-
                     ba = (
                         await session.execute(
                             select(AgentProfile).where(AgentProfile.role_key == "ba")
                         )
                     ).scalar_one()
-                    assert "knowledge-base" in ba.skill_names
-                    assert server.id in ba.mcp_server_ids
+                    assert ba.skill_names == ["requirement-refinement"]
 
-                    # The one-time marker means user removals are not re-added.
-                    ba.skill_names = [
-                        name for name in ba.skill_names if name != "knowledge-base"
-                    ]
-                    ba.mcp_server_ids = []
-                    await session.commit()
-                    await apply_knowledge_defaults(session)
-                    await session.refresh(ba)
-                    assert "knowledge-base" not in ba.skill_names
-                    assert server.id not in ba.mcp_server_ids
+                    # Re-running the seeds must not duplicate rows or edits.
+                    await seed_default_mcp_servers(session)
+                    await seed_default_agents(session)
+                    servers = (
+                        await session.execute(select(McpServer))
+                    ).scalars().all()
+                    assert [server.name for server in servers] == ["docling"]
             finally:
                 await engine.dispose()
 

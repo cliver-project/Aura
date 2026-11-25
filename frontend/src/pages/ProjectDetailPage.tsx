@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, ExternalLink, Plus } from "lucide-react";
+import { ArrowLeft, ExternalLink, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { api } from "@/api/client";
-import type { KnowledgeDataset, Project, Requirement } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
+import type { Project, Requirement } from "@/api/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,7 +25,6 @@ export function ProjectDetailPage() {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [idea, setIdea] = useState("");
-  const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
 
   const project = useQuery({
     queryKey: ["project", projectId],
@@ -43,42 +41,11 @@ export function ProjectDetailPage() {
     enabled: Boolean(projectId) && project.data !== undefined && !isHarness,
   });
 
-  const datasets = useQuery({
-    queryKey: ["knowledge-datasets"],
-    queryFn: async () => (await api.get<KnowledgeDataset[]>("/knowledge/datasets")).data,
-    enabled: Boolean(projectId) && project.data !== undefined && !isHarness,
-    retry: false,
-  });
-
-  useEffect(() => {
-    if (project.data) setSelectedDatasets(project.data.ragflow_dataset_ids ?? []);
-  }, [project.data]);
-
   useEffect(() => {
     if (isHarness && project.data) {
       navigate(`/harness/${project.data.slug}`, { replace: true });
     }
   }, [isHarness, navigate, project.data]);
-
-  const saveKnowledge = useMutation({
-    mutationFn: async () =>
-      (
-        await api.patch<Project>(`/projects/${projectId}`, {
-          ragflow_dataset_ids: selectedDatasets,
-        })
-      ).data,
-    onSuccess: () => {
-      toast.success(t("projects.knowledgeSaved"));
-      void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  const toggleDataset = (id: string) => {
-    setSelectedDatasets((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
-  };
 
   const create = useMutation({
     mutationFn: async () =>
@@ -147,68 +114,6 @@ export function ProjectDetailPage() {
           </Button>
         </div>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BookOpen className="size-4" /> {t("projects.knowledgeBase")}
-          </CardTitle>
-          <CardDescription>{t("projects.knowledgeHint")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {datasets.isLoading ? (
-            <Skeleton className="h-20 w-full" />
-          ) : datasets.isError ? (
-            <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">{t("projects.knowledgeUnavailable")}</p>
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/settings">{t("projects.knowledgeConfigure")}</Link>
-              </Button>
-            </div>
-          ) : (datasets.data ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("projects.knowledgeEmpty")}</p>
-          ) : (
-            <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-3">
-              {(datasets.data ?? []).map((dataset) => (
-                <label key={dataset.id} className="flex items-start gap-2 py-1 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={selectedDatasets.includes(dataset.id)}
-                    onChange={() => toggleDataset(dataset.id)}
-                  />
-                  <span className="min-w-0">
-                    <span className="block font-medium">{dataset.name || dataset.id}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {dataset.description || dataset.id}
-                    </span>
-                  </span>
-                  {typeof dataset.document_count === "number" ? (
-                    <Badge variant="muted" className="ml-auto shrink-0">
-                      {dataset.document_count}
-                    </Badge>
-                  ) : null}
-                </label>
-              ))}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              {selectedDatasets.length === 0
-                ? t("projects.knowledgeAll")
-                : t("projects.knowledgeSelected", { count: selectedDatasets.length })}
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={saveKnowledge.isPending}
-              onClick={() => saveKnowledge.mutate()}
-            >
-              {saveKnowledge.isPending ? t("common.saving") : t("projects.knowledgeSave")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>

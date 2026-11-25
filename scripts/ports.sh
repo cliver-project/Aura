@@ -2,9 +2,9 @@
 # Compute every host-published port Aura uses.
 #
 # AURA_PORT_OFFSET (default 100) is added to the classic local port of every
-# service: the API, the Vite dev server, Postgres, Gitea, and every RAGFlow
-# container. Container-internal ports never change, so service-to-service
-# URLs such as gitea:3000 or es01:1200 stay intact.
+# service: the API, the Vite dev server, Postgres, and Gitea. Container-
+# internal ports never change, so service-to-service URLs such as gitea:3000
+# stay intact.
 #
 # Source this file from shell scripts and Makefile recipes:
 #   source "$ROOT/scripts/ports.sh"
@@ -65,42 +65,6 @@ export AURA_POSTGRES_PORT=$((5433 + AURA_PORT_OFFSET))
 export AURA_DB_ADMIN_PORT=$((8081 + AURA_PORT_OFFSET))
 export AURA_GITEA_HTTP_PORT=$((3000 + AURA_PORT_OFFSET))
 export AURA_GITEA_SSH_PORT=$((2222 + AURA_PORT_OFFSET))
-export AURA_RAGFLOW_WEB_PORT=$((8080 + AURA_PORT_OFFSET))
-export AURA_RAGFLOW_API_PORT=$((9380 + AURA_PORT_OFFSET))
-export AURA_RAGFLOW_ADMIN_PORT=$((9381 + AURA_PORT_OFFSET))
-export AURA_RAGFLOW_MCP_PORT=$((9382 + AURA_PORT_OFFSET))
-
-# RAGFlow compose host mappings. These names are interpolated only by the
-# `ports:` entries in infra/ragflow; container-internal values come from
-# infra/ragflow/.env through env_file and are deliberately left unchanged.
-export ES_PORT=$((1200 + AURA_PORT_OFFSET))
-export OS_PORT=$((1201 + AURA_PORT_OFFSET))
-export KIBANA_PORT=$((6601 + AURA_PORT_OFFSET))
-export INFINITY_THRIFT_PORT=$((23817 + AURA_PORT_OFFSET))
-export INFINITY_HTTP_PORT=$((23820 + AURA_PORT_OFFSET))
-export INFINITY_PSQL_PORT=$((5432 + AURA_PORT_OFFSET))
-export SERENEDB_PORT=$((7890 + AURA_PORT_OFFSET))
-export OCEANBASE_PORT=$((2881 + AURA_PORT_OFFSET))
-export SEEKDB_PORT=$((2881 + AURA_PORT_OFFSET))
-export EXPOSE_VB_PORT=$((5432 + AURA_PORT_OFFSET))
-export SANDBOX_EXECUTOR_MANAGER_PORT=$((9385 + AURA_PORT_OFFSET))
-export EXPOSE_MYSQL_PORT=$((3307 + AURA_PORT_OFFSET))
-export MINIO_PORT=$((9000 + AURA_PORT_OFFSET))
-export MINIO_CONSOLE_PORT=$((9001 + AURA_PORT_OFFSET))
-export KVROCKS_PORT=$((6379 + AURA_PORT_OFFSET))
-export JAEGER_OTLP_GRPC_PORT=$((4317 + AURA_PORT_OFFSET))
-export JAEGER_OTLP_HTTP_PORT=$((4318 + AURA_PORT_OFFSET))
-export JAEGER_UI_PORT=$((16686 + AURA_PORT_OFFSET))
-export EXPOSE_NATS_PORT=$((4222 + AURA_PORT_OFFSET))
-export EXPOSE_NATS_MONITORING_PORT=$((8222 + AURA_PORT_OFFSET))
-export TEI_PORT=$((6380 + AURA_PORT_OFFSET))
-export EXPOSE_CLICKHOUSE_TCP_PORT=$((9900 + AURA_PORT_OFFSET))
-export CLICKHOUSE_HTTP_PORT=$((8123 + AURA_PORT_OFFSET))
-export SVR_WEB_HTTP_PORT=$((8080 + AURA_PORT_OFFSET))
-export SVR_WEB_HTTPS_PORT=$((8443 + AURA_PORT_OFFSET))
-export SVR_HTTP_PORT=$((9380 + AURA_PORT_OFFSET))
-export ADMIN_SVR_HTTP_PORT=$((9381 + AURA_PORT_OFFSET))
-export SVR_MCP_PORT=$((9382 + AURA_PORT_OFFSET))
 
 _AURA_PORT_VARS=(
   AURA_BACKEND_PORT
@@ -109,38 +73,6 @@ _AURA_PORT_VARS=(
   AURA_DB_ADMIN_PORT
   AURA_GITEA_HTTP_PORT
   AURA_GITEA_SSH_PORT
-  AURA_RAGFLOW_WEB_PORT
-  AURA_RAGFLOW_API_PORT
-  AURA_RAGFLOW_ADMIN_PORT
-  AURA_RAGFLOW_MCP_PORT
-  ES_PORT
-  OS_PORT
-  KIBANA_PORT
-  INFINITY_THRIFT_PORT
-  INFINITY_HTTP_PORT
-  INFINITY_PSQL_PORT
-  SERENEDB_PORT
-  OCEANBASE_PORT
-  SEEKDB_PORT
-  EXPOSE_VB_PORT
-  SANDBOX_EXECUTOR_MANAGER_PORT
-  EXPOSE_MYSQL_PORT
-  MINIO_PORT
-  MINIO_CONSOLE_PORT
-  KVROCKS_PORT
-  JAEGER_OTLP_GRPC_PORT
-  JAEGER_OTLP_HTTP_PORT
-  JAEGER_UI_PORT
-  EXPOSE_NATS_PORT
-  EXPOSE_NATS_MONITORING_PORT
-  TEI_PORT
-  EXPOSE_CLICKHOUSE_TCP_PORT
-  CLICKHOUSE_HTTP_PORT
-  SVR_WEB_HTTP_PORT
-  SVR_WEB_HTTPS_PORT
-  SVR_HTTP_PORT
-  ADMIN_SVR_HTTP_PORT
-  SVR_MCP_PORT
 )
 
 if (( _aura_ports_executed )); then

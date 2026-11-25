@@ -74,38 +74,8 @@ def test_implement_prompt_has_no_rework_section_without_a_failed_verification() 
     assert "docs/reports/REQ-001-verification.md" not in prompt
 
 
-def test_knowledge_guardrail_is_included_for_refine_when_enabled() -> None:
-    prompt = build_stage_prompt(
-        "refine",
-        _context(knowledge_enabled=True, knowledge_dataset_ids=["ds-1", "ds-2"]),
-    )
-    assert "ragflow_retrieval" in prompt
-    assert "ds-1" in prompt and "ds-2" in prompt
-    assert "Knowledge base references" in prompt
 
 
-def test_knowledge_guardrail_is_absent_when_disabled() -> None:
-    prompt = build_stage_prompt("refine", _context(knowledge_enabled=False))
-    assert "ragflow_retrieval" not in prompt
-
-
-def test_delivery_stages_do_not_require_a_citation_section() -> None:
-    prompt = build_stage_prompt(
-        "implement",
-        _context(knowledge_enabled=True, knowledge_dataset_ids=["ds-1"]),
-    )
-    assert "ragflow_retrieval" in prompt
-    assert "Knowledge base references" not in prompt
-
-
-def test_knowledge_guardrail_handles_no_bound_datasets() -> None:
-    prompt = build_stage_prompt(
-        "spec",
-        _context(knowledge_enabled=True, knowledge_dataset_ids=[]),
-    )
-    assert "ragflow_list_datasets" in prompt
-    assert "all datasets" in prompt
-    assert "pass all returned dataset IDs" in prompt
 
 
 def test_unknown_stage_is_rejected() -> None:

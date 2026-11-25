@@ -59,10 +59,6 @@ def test_default_offset_is_100(tmp_path: Path) -> None:
         "AURA_DB_ADMIN_PORT": "8181",
         "AURA_GITEA_HTTP_PORT": "3100",
         "AURA_GITEA_SSH_PORT": "2322",
-        "AURA_RAGFLOW_WEB_PORT": "8180",
-        "AURA_RAGFLOW_API_PORT": "9480",
-        "AURA_RAGFLOW_ADMIN_PORT": "9481",
-        "AURA_RAGFLOW_MCP_PORT": "9482",
     }
     for key, value in expected.items():
         assert _get(tmp_path, key) == value, key
@@ -88,22 +84,6 @@ def test_shell_environment_wins_over_env_file(tmp_path: Path) -> None:
     assert result.stdout.strip() == "8020"
 
 
-def test_ragflow_compose_host_ports_are_offset(tmp_path: Path) -> None:
-    expected = {
-        "ES_PORT": "1300",
-        "SVR_WEB_HTTP_PORT": "8180",
-        "SVR_WEB_HTTPS_PORT": "8543",
-        "SVR_HTTP_PORT": "9480",
-        "ADMIN_SVR_HTTP_PORT": "9481",
-        "SVR_MCP_PORT": "9482",
-        "MINIO_PORT": "9100",
-        "MINIO_CONSOLE_PORT": "9101",
-        "KIBANA_PORT": "6701",
-        "CLICKHOUSE_HTTP_PORT": "8223",
-    }
-    for key, value in expected.items():
-        assert _get(tmp_path, key) == value, key
-
 
 def test_print_lists_effective_ports(tmp_path: Path) -> None:
     result = _run(tmp_path, "--print")
@@ -111,7 +91,7 @@ def test_print_lists_effective_ports(tmp_path: Path) -> None:
     lines = set(result.stdout.splitlines())
     assert "AURA_PORT_OFFSET=100" in lines
     assert "AURA_BACKEND_PORT=8100" in lines
-    assert "ES_PORT=1300" in lines
+    assert "AURA_GITEA_SSH_PORT=2322" in lines
     assert "PASSWORD" not in result.stdout
     assert "TOKEN" not in result.stdout
 

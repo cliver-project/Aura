@@ -2,7 +2,6 @@
 #
 # Core profile: PostgreSQL + Gitea.
 # Optional profiles:
-#   rag     - RAGFlow knowledge base stack (see infra/ragflow)
 #   actions - Gitea Actions runner (requires a registration token in .env)
 #
 # Everything binds to 127.0.0.1. No service is exposed to the network.

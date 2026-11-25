@@ -470,7 +470,6 @@ def make_project(slug: str = "my-cutout") -> Project:
         kind="harness",
         pipeline_template="harness-builder",
         status="active",
-        ragflow_dataset_ids=[],
         created_at=now,
         updated_at=now,
     )

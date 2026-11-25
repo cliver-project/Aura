@@ -36,7 +36,7 @@ async def update_settings(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    changed_languages = set(payload.values) & {"gitea_language", "ragflow_language"}
+    changed_languages = set(payload.values) & {"gitea_language"}
     warnings = await apply_language_settings(
         await SettingsService.effective_raw(session),
         changed_languages,

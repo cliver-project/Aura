@@ -13,7 +13,6 @@ from aura.schemas import (
     GiteaIdentityRequest,
     GitIdentityRequest,
     OnboardingStatus,
-    RagflowConfigRequest,
     SshKeyRequest,
 )
 from aura.services import onboarding
@@ -73,17 +72,6 @@ async def set_git_identity(
 ) -> OnboardingStatus:
     try:
         return await onboarding.set_git_identity(session, payload)
-    except onboarding.OnboardingError as exc:
-        raise _error(exc) from exc
-
-
-@router.post("/ragflow", response_model=OnboardingStatus)
-async def configure_ragflow(
-    payload: RagflowConfigRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> OnboardingStatus:
-    try:
-        return await onboarding.configure_ragflow(session, payload)
     except onboarding.OnboardingError as exc:
         raise _error(exc) from exc
 

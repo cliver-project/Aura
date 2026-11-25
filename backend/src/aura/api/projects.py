@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.db import get_session
 from aura.models import Project, Requirement
-from aura.schemas import ProjectCreate, ProjectOut, ProjectUpdate
+from aura.schemas import ProjectCreate, ProjectOut
 from aura.services.harness_builder import HarnessError
 from aura.services.harness_projects import create_harness_project
 from aura.services.project_pipelines import ProjectPipelineError
@@ -78,23 +78,6 @@ async def create(
     except Exception as exc:  # noqa: BLE001 - surface Gitea/Git failures to the UI
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return await _to_out(session, project, 0)
-
-
-@router.patch("/{project_id}", response_model=ProjectOut)
-async def update(
-    project_id: str,
-    payload: ProjectUpdate,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> ProjectOut:
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    updates = payload.model_dump(exclude_unset=True)
-    if "ragflow_dataset_ids" in updates and updates["ragflow_dataset_ids"] is not None:
-        project.ragflow_dataset_ids = list(updates["ragflow_dataset_ids"])
-    await session.commit()
-    await session.refresh(project)
-    return await _to_out(session, project)
 
 
 @router.get("/{project_id}", response_model=ProjectOut)

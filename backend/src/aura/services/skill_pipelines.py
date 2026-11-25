@@ -621,7 +621,6 @@ class SkillPipelineService:
                     str(runtime.get("gitea_password") or ""),
                     str(runtime.get("anthropic_auth_token") or ""),
                     str(runtime.get("cliver_api_key") or ""),
-                    str(runtime.get("ragflow_api_key") or ""),
                     *mcp_secrets,
                 )
                 if value

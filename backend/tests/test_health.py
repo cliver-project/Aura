@@ -29,11 +29,7 @@ async def test_health_reports_services(app, monkeypatch) -> None:
     async def fake_gitea() -> ServiceStatus:
         return ServiceStatus(name="gitea", status="ok", detail="Gitea test")
 
-    async def fake_ragflow(_session) -> ServiceStatus:
-        return ServiceStatus(name="ragflow", status="off", detail="Not configured")
-
     monkeypatch.setattr(health_module, "_check_gitea", fake_gitea)
-    monkeypatch.setattr(health_module, "_check_ragflow", fake_ragflow)
     monkeypatch.setattr(
         health_module,
         "_check_claude",
@@ -51,5 +47,4 @@ async def test_health_reports_services(app, monkeypatch) -> None:
         "database",
         "gitea",
         "claude",
-        "ragflow",
     }
