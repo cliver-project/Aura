@@ -3,8 +3,9 @@
 
 This script is the ``extract_text`` step of the product-attribute-structuring
 skill. It accepts text already extracted by an upstream document tool (a JSON
-payload with ``markdown`` or ``text``) or a plain ``.txt``/``.md`` file, and it
-emits the ``ocr-text`` contract payload inside a step-result envelope.
+payload with ``markdown`` or ``text``) or a plain ``.txt``/``.md``/``.text``
+file, and it emits the ``ocr-text`` contract payload inside a step-result
+envelope.
 
 This script ships inside the skill package and must run inside an enterprise
 agent without Aura installed, so it uses the Python 3.10+ standard library
@@ -38,7 +39,7 @@ from package_lib import envelope, read_payload, write_json  # noqa: E402
 
 STEP = "extract_text"
 SOURCE_KINDS = ("text", "image", "pdf")
-TEXT_SUFFIXES = frozenset({".txt", ".md"})
+TEXT_SUFFIXES = frozenset({".txt", ".md", ".text"})
 SEPARATOR_CELL = re.compile(r"^:?-{3,}:?$")
 
 
@@ -143,8 +144,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", required=True, help="Source file or JSON extraction payload")
     parser.add_argument("--source-name", required=True, help="Source file name for evidence")
     parser.add_argument("--source-kind", required=True, help="One of: text, image, pdf")
+    parser.add_argument(
+        "--step",
+        default=STEP,
+        help="Pipeline step id for the envelope (default: extract_text)",
+    )
     parser.add_argument("--output", required=True, help="Step-result envelope output path")
     args = parser.parse_args(argv)
+    step = args.step.strip() or STEP
 
     try:
         data = build_output(args)
@@ -152,14 +159,14 @@ def main(argv: list[str] | None = None) -> int:
         write_json(
             args.output,
             envelope(
-                STEP,
+                step,
                 {},
                 status="failed",
                 error={"code": exc.code, "message": exc.message},
             ),
         )
         return 1
-    write_json(args.output, envelope(STEP, data))
+    write_json(args.output, envelope(step, data))
     return 0
 
 

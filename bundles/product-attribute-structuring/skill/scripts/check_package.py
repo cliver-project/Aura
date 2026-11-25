@@ -30,11 +30,18 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+sys.dont_write_bytecode = True
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from package_lib import load_json  # noqa: E402
+from package_lib import (  # noqa: E402
+    EXTRACTION_CAPABILITY,
+    EXTRACTION_SCHEMA,
+    SCRIPT_ARGUMENTS,
+    load_json,
+)
 from validate import SchemaError, load_schema, validate_instance  # noqa: E402
 
 DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
@@ -44,9 +51,26 @@ MCP_TRANSPORTS = frozenset({"stdio", "streamable-http"})
 MCP_ENTRY_KEYS = frozenset({"type", "command", "args", "env", "url", "headers"})
 SENSITIVITY_LEVELS = frozenset({"public", "internal", "confidential"})
 CONTRACT_KEYS = ("$schema", "$id", "title", "schema_version", "description")
+SOURCE_SUFFIXES = frozenset(
+    {
+        ".txt",
+        ".md",
+        ".text",
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".tif",
+        ".tiff",
+        ".bmp",
+        ".gif",
+    }
+)
 SECRET_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH")
 PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 REFERENCE = re.compile(r"\$\{([^}]+)\}")
+STEP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 PACKAGE_PATH_PREFIXES = ("references/", "scripts/", "assets/")
 # A parsed JSON ``null`` is a valid document, so parse failures need their own
 # marker that callers cannot confuse with a successfully read value.
@@ -61,6 +85,8 @@ REQUIRED_FILES = (
     "scripts/validate.py",
     "scripts/check_package.py",
     "scripts/package_lib.py",
+    "scripts/normalize_source.py",
+    "scripts/run_evals.py",
 )
 
 
@@ -317,6 +343,11 @@ class PackageChecker:
                     self.error(
                         f"references/pipeline.json input '{name}' must declare a 'schema'"
                     )
+            if "product" not in inputs:
+                self.error(
+                    "references/pipeline.json must declare the packaged eval "
+                    "runner's 'product' input"
+                )
         capabilities = data.get("capabilities")
         if not isinstance(capabilities, dict) or not capabilities:
             self.error("references/pipeline.json must declare non-empty 'capabilities'")
@@ -328,6 +359,7 @@ class PackageChecker:
             self.error("references/pipeline.json must declare non-empty 'steps'")
             steps = []
         self.check_steps(steps, capabilities)
+        self.check_runner_interface(steps)
         self.check_placeholders(
             "references/pipeline.json", data.get("inputs"), None, self.step_ids
         )
@@ -366,6 +398,12 @@ class PackageChecker:
             if not _is_non_empty_string(step_id):
                 self.error(f"pipeline step at index {index} must have a non-empty 'id'")
                 continue
+            if STEP_ID.fullmatch(step_id) is None:
+                self.error(
+                    f"pipeline step '{step_id}' has an invalid step id; "
+                    "use letters, digits, '_' or '-'"
+                )
+                continue
             if step_id in seen:
                 self.error(f"pipeline step id '{step_id}' is duplicated")
                 continue
@@ -376,6 +414,30 @@ class PackageChecker:
             for step_id in self.step_ids:
                 if step_id not in self.skill_text:
                     self.error(f"pipeline step id '{step_id}' is not mentioned in SKILL.md")
+
+    def check_runner_interface(self, steps: list[Any]) -> None:
+        """Enforce the fixed interface of the packaged golden-case runner."""
+        tool_steps = [
+            step
+            for step in steps
+            if isinstance(step, dict) and step.get("executor") == "tool"
+        ]
+        if len(tool_steps) != 1:
+            self.error(
+                "references/pipeline.json must declare exactly one 'tool' step "
+                "for the packaged eval runner"
+            )
+        extraction_steps = [
+            step
+            for step in tool_steps
+            if isinstance(step.get("output"), dict)
+            and step["output"].get("schema") == EXTRACTION_SCHEMA
+        ]
+        if len(extraction_steps) != 1:
+            self.error(
+                "references/pipeline.json must declare exactly one tool step "
+                f"with output schema '{EXTRACTION_SCHEMA}'"
+            )
 
     def check_step(
         self,
@@ -388,6 +450,8 @@ class PackageChecker:
         executor = step.get("executor")
         if executor not in EXECUTORS:
             self.error(f"pipeline step '{step_id}' has unsupported executor '{executor}'")
+        if not isinstance(step.get("input"), dict):
+            self.error(f"pipeline step '{step_id}' must declare an 'input' object")
         output = step.get("output")
         if not isinstance(output, dict):
             self.error(f"pipeline step '{step_id}' must declare an 'output' object")
@@ -435,6 +499,19 @@ class PackageChecker:
         if not _is_non_empty_string(capability_name):
             self.error(f"pipeline tool step '{step_id}' must name a 'capability'")
             return
+        if capability_name != EXTRACTION_CAPABILITY:
+            self.error(
+                f"pipeline tool step '{step_id}' capability '{capability_name}' "
+                "is not supported by the packaged eval runner"
+            )
+        input_value = step.get("input")
+        if isinstance(input_value, dict) and not isinstance(
+            input_value.get("uri"), str
+        ):
+            self.error(
+                f"pipeline tool step '{step_id}' input must declare 'uri' "
+                "for the packaged eval runner"
+            )
         capability = capabilities.get(capability_name)
         if not isinstance(capability, dict):
             self.error(
@@ -460,6 +537,25 @@ class PackageChecker:
         script_path = self.resolve_resource(script, f"pipeline script step '{step_id}'")
         if script_path is not None and not script_path.is_file():
             self.error(f"pipeline script step '{step_id}' script '{script}' does not exist")
+        mapping = SCRIPT_ARGUMENTS.get(script)
+        if mapping is None:
+            self.error(
+                f"pipeline script step '{step_id}' script '{script}' has no "
+                "packaged eval runner mapping"
+            )
+            return
+        input_value = step.get("input")
+        if isinstance(input_value, dict):
+            expected_keys = set(mapping)
+            declared_keys = set(input_value)
+            if declared_keys != expected_keys:
+                missing = ", ".join(sorted(expected_keys - declared_keys)) or "none"
+                unexpected = ", ".join(sorted(declared_keys - expected_keys)) or "none"
+                self.error(
+                    f"pipeline script step '{step_id}' input keys must be exactly "
+                    f"{', '.join(sorted(expected_keys))} for the packaged eval "
+                    f"runner (missing: {missing}; unexpected: {unexpected})"
+                )
 
     def check_placeholders(
         self, location: str, value: Any, earlier: list[str] | None, all_ids: list[str]
@@ -475,6 +571,11 @@ class PackageChecker:
                             f"{location} references unknown input '${{{expression}}}'"
                         )
                 elif parts[0] == "steps":
+                    if len(parts) < 3 or parts[2] != "output":
+                        self.error(
+                            f"{location} reference '${{{expression}}}' must use "
+                            "'<step>.output'"
+                        )
                     name = parts[1] if len(parts) > 1 else ""
                     if name not in all_ids:
                         self.error(
@@ -621,8 +722,31 @@ class PackageChecker:
         cases = sorted(path for path in examples_dir.iterdir() if path.is_dir())
         self.example_count = len(cases)
         product_schema = self.product_schema()
+        required_expected = self.required_expected_steps()
         for case in cases:
-            self.check_example_case(case, product_schema)
+            self.check_example_case(case, product_schema, required_expected)
+
+    def required_expected_steps(self) -> list[str]:
+        """Replay-delegated steps and the final step need a golden output."""
+        steps = self.pipeline.get("steps") if isinstance(self.pipeline, dict) else None
+        if not isinstance(steps, list) or not steps:
+            return []
+        required: list[str] = []
+        for step in steps:
+            if (
+                isinstance(step, dict)
+                and step.get("executor") in {"agent", "validator"}
+                and _is_non_empty_string(step.get("id"))
+            ):
+                required.append(step["id"])
+        last = steps[-1]
+        if (
+            isinstance(last, dict)
+            and _is_non_empty_string(last.get("id"))
+            and last["id"] not in required
+        ):
+            required.append(last["id"])
+        return required
 
     def product_schema(self) -> Path | None:
         inputs = self.pipeline.get("inputs") if isinstance(self.pipeline, dict) else None
@@ -639,7 +763,12 @@ class PackageChecker:
             return None
         return path
 
-    def check_example_case(self, case: Path, product_schema: Path | None) -> None:
+    def check_example_case(
+        self,
+        case: Path,
+        product_schema: Path | None,
+        required_expected: list[str],
+    ) -> None:
         relative_case = self.relative(case)
         input_path = case / "input.json"
         if not input_path.is_file():
@@ -650,6 +779,12 @@ class PackageChecker:
                 if product_schema is not None:
                     self.validate_json(input_path, data, product_schema, "input")
                 self.check_source_uri(input_path, data)
+        for step_id in required_expected:
+            if not (case / f"expected.{step_id}.json").is_file():
+                self.error(
+                    f"{relative_case}: missing expected.{step_id}.json for "
+                    f"step '{step_id}'"
+                )
         for expected in sorted(case.glob("expected.*.json")):
             self.check_expected_file(expected)
 
@@ -673,6 +808,11 @@ class PackageChecker:
             self.error(f"{relative}: 'source_uri' escapes the package root")
         elif not target.is_file():
             self.error(f"{relative}: 'source_uri' does not resolve to a file")
+        elif target.suffix.lower() not in SOURCE_SUFFIXES:
+            self.error(
+                f"{relative}: 'source_uri' has unsupported suffix "
+                f"'{target.suffix.lower() or '(none)'}'"
+            )
 
     def check_expected_file(self, path: Path) -> None:
         relative = self.relative(path)
@@ -702,6 +842,29 @@ class PackageChecker:
                         self.error(
                             f"{relative}: envelope {error['path']}: {error['message']}"
                         )
+        status = data.get("status")
+        error_value = data.get("error")
+        if status == "failed" and not isinstance(error_value, dict):
+            self.error(f"{relative}: a failed envelope must carry a structured error")
+        elif status != "failed" and error_value is not None:
+            self.error(f"{relative}: error must be null unless status is 'failed'")
+        if data.get("skill") != self.skill_name:
+            self.error(
+                f"{relative}: skill must be '{self.skill_name}' "
+                f"(got '{data.get('skill')}')"
+            )
+        steps = self.pipeline.get("steps") if isinstance(self.pipeline, dict) else None
+        final_id = None
+        if isinstance(steps, list) and steps and isinstance(steps[-1], dict):
+            final_id = steps[-1].get("id")
+        if status == "failed":
+            self.error(
+                f"{relative}: expected golden outputs must not record a failed step"
+            )
+        elif status == "needs_review" and step_id != final_id:
+            self.error(
+                f"{relative}: only the final step may record needs_review"
+            )
         if data.get("step") != step_id:
             self.error(f"{relative}: step must be '{step_id}' (got '{data.get('step')}')")
         step_schema = self.step_schemas.get(step_id)

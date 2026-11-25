@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "name": "image-cutout-white-background",
+  "version": "0.1.0",
+  "description": "Cut one subject out of an image and render it on an exact pure #FFFFFF RGB background at a requested size and DPI.",
+  "skill_source": "skill",
+  "skill_metadata": {
+    "version": "0.1.0",
+    "license": "proprietary",
+    "source": "owner"
+  },
+  "mcp_servers": [],
+  "local_mcp_servers": [
+    {
+      "name": "image-cutout",
+      "directory": "mcp_servers/image_cutout",
+      "entrypoint": "server.py",
+      "version": "0.1.0",
+      "license": "proprietary",
+      "description": "Bundled FastAPI MCP server for binary-mask cutout and pure-white compositing.",
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "health_check": {
+        "type": "streamable-http",
+        "path": "/mcp/",
+        "tool": "cutout_white_background"
+      }
+    }
+  ],
+  "knowledge": [],
+  "evals": "evals",
+  "target": {
+    "platform": "generic",
+    "marketplaces": ["local"]
+  }
+}

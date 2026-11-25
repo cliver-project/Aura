@@ -32,7 +32,8 @@ frontend.
 - `backend/src/aura/alembic/` — Alembic environment and the single migration
   chain (`versions/0001_initial.py`, `versions/0002_skill_pipelines.py`,
   `versions/0003_pipeline_template_yaml.py`,
-  `versions/0004_export_bundles.py`).
+  `versions/0004_export_bundles.py`,
+  `versions/0005_project_kind_pipeline.py`).
   `backend/alembic.ini` is for authoring; `backend/src/aura/migrate.py` is the
   programmatic CLI.
 - `backend/src/aura/services/onboarding.py`, `backend/src/aura/api/onboarding.py`
@@ -55,19 +56,55 @@ frontend.
     Markdown files under `pipelines/`.
   - `skill_pipelines.py` — cliver-core `SkillPipeline` execution: workspace,
     MCP, per-step artifacts, budget, commit, cancellation.
-  - `skill_packages.py` — harness export recipes, deterministic package
-    assembly, packaged-checker and secret validation, and `export_bundles`
-    recording.
+  - `skill_packages.py` — harness export recipes, bundled and generated local
+    MCP server packaging, deterministic package assembly, packaged-checker and
+    secret validation, and `export_bundles` recording.
+  - `harness_builder.py` — the owner-private harness builder: clone a built-in
+    recipe, edit contracts/skill/server/evals in place, record `builder.json`,
+    run static validation with a tree fingerprint, and execute the harness eval
+    runner with `last_eval_run` recorded against the same fingerprint.
+  - `harness_projects.py` — creates a harness project as a Gitea repository,
+    seeds it with the private recipe, and commits/pushes builder edits,
+    validations, and eval runs from the cloned `var/bundles/<slug>` working copy.
+  - `harness_mcp.py` — subprocess introspection of a harness's bundled MCP
+    servers (tools, resources, prompts) plus the client integration view used by
+    `GET /api/harnesses/{name}/mcp`.
+  - `mcp_integrations.py` — WorkBuddy, Codex, and generic streamable HTTP
+    client snippets. Servers carry no auth; the snippets use a bearer-token
+    environment variable as a placeholder.
+  - `project_pipelines.py` — the project pipeline registry (`code-default`,
+    `harness-builder`), kind validation, and the default pipeline per kind.
   - `llm_binding.py` — resolves `cliver_*` settings into a cliver-core
     `ModelBinding`; the only path to in-process model calls.
 - `backend/src/aura/api/pipeline_templates.py` — template list/get/create/update.
 - `backend/src/aura/api/exports.py` — export recipe listing, bundle history,
   creation, and zip download.
+- `backend/src/aura/api/harnesses.py` — harness list, detail, create, edit,
+  validate, eval-run, and MCP introspection endpoints under `/api/harnesses`.
+- `backend/src/aura/api/project_pipelines.py` — project pipeline listing under
+  `/api/project-pipelines`, filtered by kind.
 - `backend/src/aura/prompts/stages.py` — English stage prompts and deliverables.
 - `frontend/src/pages/` — Onboarding, Dashboard, Projects, Project detail,
-  Requirement detail, Agents, Skills, Pipelines, MCP, Runs, Exports, Settings.
-- `frontend/src/pages/ExportsPage.tsx` — harness recipe cards, export history,
-  checksum, and download on `/exports`.
+  Requirement detail, Agents, Skills, Pipelines, MCP, Runs, Harnesses, Settings.
+- `frontend/src/pages/ProjectsPage.tsx` — project list with All/Code/Harness
+  filters, kind and project-pipeline selection on creation, and harness cards
+  routed to `/harness/:name`.
+- `frontend/src/pages/ProjectDetailPage.tsx` — code project detail; harness
+  projects redirect to their harness page.
+- `frontend/src/pages/ExportsPage.tsx` — harness project cards, export history,
+  checksum, and download on `/harness`. Recipes are joined only for metadata;
+  built-in recipes are not listed in the UI.
+- `frontend/src/pages/HarnessDetailPage.tsx` — harness detail tabs, step
+  progress, validation, eval runs, runtime contract, server source, and export
+  history on `/harness/:name`.
+- `frontend/src/pages/HarnessBuilderPage.tsx` — the create and edit wizard on
+  `/harness/new` and `/harness/:name/edit`; creation posts a `kind: "harness"`
+  project.
+- `frontend/src/components/harness/HarnessBits.tsx` — shared harness panels and
+  validation cards.
+- `frontend/src/components/harness/HarnessMcpTab.tsx` — MCP tab: transport,
+  endpoint, standalone command, tools/resources/prompts, and copyable WorkBuddy,
+  Codex, and generic client integrations.
 - `frontend/src/locales/en.json`, `zh.json` — UI translations.
 - `skills/` — built-in `SKILL.md` library. Skills installed by `npx skills`
   under `.claude/skills/` or `~/.claude/skills/` are discovered automatically,
@@ -77,9 +114,12 @@ frontend.
   and seeded into the database as YAML at startup. The database is
   authoritative; editing a template in the UI does not rewrite the seed file.
 - `bundles/` — built-in harness export recipes (`bundles/<name>/recipe.json`)
-  with their skill, evals, and optional recipe-local knowledge. Owner-private
-  recipes live under `var/bundles/<name>/` and override a built-in recipe with
-  the same name.
+  with their skill, evals, bundled local MCP server source, and optional
+  recipe-local knowledge. Owner-private recipes live under
+  `var/bundles/<name>/` and override a built-in recipe with the same name.
+  `image-cutout-white-background` is the end-to-end demo: a standalone stdio
+  MCP server cuts a subject onto an exact `#FFFFFF` RGB background at a
+  requested size and DPI.
 - `knowledge/` — shared knowledge datasets (`knowledge/<name>/`) copied into
   harness packages. Owner-private datasets live under `var/knowledge/<name>/`
   and take precedence over shared and recipe-local copies.
@@ -185,6 +225,85 @@ agent can run without Aura installed.
 - The built-in `product-attribute-structuring` harness pins Docling to local
   conversion (`docling-mcp[local]==2.2.1`) and ships the
   `amazon-us-eu-apparel` knowledge dataset and its eval examples.
+- A bundled MCP server is a self-contained FastAPI module: it exposes
+  `router` (`app.include_router(router)`, MCP mounted at `/mcp/`), a standalone
+  `app` for `uvicorn`, and an `mcp` SDK server. The stdio entry point remains a
+  compatibility path. Authentication and authorization belong to the host
+  application; harness server code never reads a token, role, or header.
+- Exports of harnesses with router-capable servers include `integrations/`:
+  `workbuddy.json`, `codex.toml`, `generic-http.json`, and a README that names
+  the standalone launch command and the bearer-token environment variable.
+  The snippets contain placeholders only, never credentials.
+- The built-in `image-cutout-white-background` harness ships a generated
+  FastAPI MCP server under `mcp_servers/image_cutout/` with one tool, two
+  contract resources, and one prompt. Export copies the source, writes its
+  stdio launch entry into `mcp.json` and its HTTP client snippets into
+  `integrations/`, records `source_type: "generated"`, and keeps the server's
+  five golden evals with the package. Its output is RGB only, with an exact
+  `(255, 255, 255)` background and no semi-transparent fringe; width, height,
+  DPI, alpha threshold, and edge erosion are tool arguments.
+
+## Project pipeline contract
+
+Every project has a `kind` (`code` or `harness`) and a `pipeline_template`
+chosen at creation. `GET /api/project-pipelines?kind=` lists what is available.
+
+- `code-default` is the coding lifecycle for `code` projects: the stages in
+  the pipeline contract above.
+- `harness-builder` is the builder flow for `harness` projects: `basics`,
+  `input`, `output`, `skill`, `pipeline`, `server`, `evals`, and `review`.
+- `POST /api/projects` with `kind: "harness"` creates the Gitea repository,
+  seeds it from an existing private harness recipe (or materializes a built-in
+  recipe under its own name), clones it to `var/bundles/<slug>`, and records
+  the project with the harness pipeline.
+- A harness project's repository is the record of the builder process: every
+  builder edit, validation, and eval run is committed and pushed to it.
+- The UI never lists built-in recipes as harnesses or creation templates; new
+  harness projects clone an existing harness project.
+- `GET /api/projects?kind=harness` filters harness projects; the UI routes
+  them to `/harness/:name`.
+
+## Harness builder contract
+
+The builder creates owner-private harnesses by cloning an existing harness
+project (or materializing a built-in seed) and edits them on disk. Harness
+projects are ordinary `Project` rows with `kind="harness"`; the builder still
+owns the recipe files under `var/bundles/<name>/`.
+
+- `POST /api/harnesses` clones a recipe into `var/bundles/<name>/` through a
+  staging directory, rewrites identity in the recipe, skill, pipeline, scripts,
+  and docs, runs the copied package checker when present, then renames into
+  place. Names must not collide with a private recipe; a built-in recipe name
+  is rejected unless `allow_builtin_shadow` is set, which the project flow uses
+  to materialize a built-in recipe under its own name (the private bundle then
+  shadows the built-in). The canonical project creation path is
+  `POST /api/projects` with `kind: "harness"`, which adds the Gitea repository
+  and project row.
+- The editable sections are `basics`, `input`, `output`, `skill`, `pipeline`,
+  `server`, and `evals`; the UI adds a final review step. Completion is derived
+  from the files themselves, and `validated` requires a fresh recorded
+  validation. No parallel progress table is stored.
+- `PATCH /api/harnesses/{name}` edits version, description, target, `SKILL.md`,
+  `pipeline.json`, input/result contracts, bundled server source and
+  requirements, and eval input/expected records. Paths must stay inside the
+  harness, symlinks are rejected, and unknown fields are rejected.
+- `POST /api/harnesses/{name}/validate` runs recipe resolution and the harness
+  package checker. For private harnesses the result and a tree fingerprint are
+  recorded in `builder.json`; later external edits make the record stale.
+- `POST /api/harnesses/{name}/evals` runs `scripts/run_evals.py` under the
+  harness root, normalizes the JSON report to `status`/`passed`/`failed`/
+  `cases`, and records `last_eval_run` with the same fingerprint. A nonzero
+  exit with a valid report still records the per-case results; a missing
+  runner or invalid report fails the request.
+- `GET /api/harnesses/{name}/mcp` introspects each bundled server in a
+  subprocess and returns its transport, endpoint, standalone launch command,
+  tools, resources, prompts, and client integrations. Introspection is best
+  effort: a server whose dependencies are missing reports an error instead of
+  failing the request. `base_url` rewrites the endpoint origin.
+- Every edit clears `last_validation` and `last_eval_run`. Built-in harnesses
+  remain read-only.
+- The runtime contract of a harness remains its own
+  `skill/references/pipeline.json`; the builder is not a pipeline runner.
 
 ## Development conventions
 

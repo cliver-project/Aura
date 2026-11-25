@@ -1,0 +1,19 @@
+{
+  "status": "ok",
+  "width": 8,
+  "height": 8,
+  "dpi": 72,
+  "allowed_colors": [
+    [
+      255,
+      255,
+      255
+    ],
+    [
+      255,
+      0,
+      0
+    ]
+  ],
+  "min_subject_pixels": 1
+}

@@ -10,6 +10,8 @@ export interface Health {
   services: ServiceStatus[];
 }
 
+export type ProjectKind = "code" | "harness";
+
 export interface Project {
   id: string;
   name: string;
@@ -19,12 +21,39 @@ export interface Project {
   repo_name: string;
   default_branch: string;
   template: string;
+  kind: ProjectKind;
+  pipeline_template: string;
   status: string;
   ragflow_dataset_ids: string[];
   created_at: string;
   updated_at: string;
   requirement_count: number;
   repo_url: string;
+}
+
+export interface ProjectPipelineStep {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface ProjectPipeline {
+  name: string;
+  title: string;
+  kind: ProjectKind;
+  description: string;
+  steps: ProjectPipelineStep[];
+}
+
+export interface ProjectCreate {
+  name: string;
+  slug?: string;
+  description?: string;
+  template: string;
+  kind: ProjectKind;
+  pipeline_template?: string;
+  version?: string;
+  target?: ExportRecipeTarget;
 }
 
 export type RequirementStatus =
@@ -141,6 +170,7 @@ export interface ExportRecipe {
   skill_name: string;
   target: ExportRecipeTarget;
   mcp_servers: string[];
+  local_mcp_servers: string[];
   knowledge: string[];
   valid: boolean;
   error: string | null;
@@ -157,6 +187,187 @@ export interface ExportBundle {
   error: string | null;
   created_at: string;
   finished_at: string | null;
+}
+
+export interface HarnessSummary extends ExportRecipe {
+  editable: boolean;
+  project_id: string | null;
+  repo_url: string;
+}
+
+export interface HarnessValidationRecord {
+  valid: boolean;
+  error: string | null;
+  checks: string[];
+  checked_at: string;
+  stale?: boolean;
+}
+
+export interface HarnessEvalCaseResult {
+  name: string;
+  status: string;
+  failures: string[];
+}
+
+export interface HarnessEvalRun {
+  status: string;
+  passed: number;
+  failed: number;
+  cases: HarnessEvalCaseResult[];
+  summary?: Record<string, unknown> | null;
+  error: string | null;
+  checked_at: string;
+  exit_code?: number | null;
+  output?: string;
+  stale?: boolean;
+}
+
+export interface HarnessBuilder {
+  schema_version: string;
+  template: string;
+  created_at: string;
+  updated_at: string;
+  last_validation: HarnessValidationRecord | null;
+  last_eval_run: HarnessEvalRun | null;
+}
+
+export interface HarnessServer {
+  name: string;
+  directory: string;
+  entrypoint: string;
+  source: string;
+  requirements: string;
+  readme: string;
+}
+
+export interface HarnessEval {
+  name: string;
+  input: Record<string, unknown>;
+  expected: Record<string, unknown>;
+  error: string | null;
+}
+
+export interface HarnessMcpTool {
+  name: string;
+  title: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+}
+
+export interface HarnessMcpResource {
+  uri: string;
+  name: string;
+  description: string;
+  mime_type: string;
+}
+
+export interface HarnessMcpPrompt {
+  name: string;
+  description: string;
+  arguments: string[];
+}
+
+export interface HarnessMcpServerInfo {
+  name: string;
+  title: string;
+  version: string;
+  description: string;
+  instructions: string;
+}
+
+export interface HarnessMcpServer {
+  name: string;
+  directory: string;
+  entrypoint: string;
+  transport: string;
+  port: number;
+  endpoint: string;
+  standalone: string;
+  router: boolean;
+  standalone_app: boolean;
+  server_info: HarnessMcpServerInfo;
+  tools: HarnessMcpTool[];
+  resources: HarnessMcpResource[];
+  prompts: HarnessMcpPrompt[];
+  error: string | null;
+}
+
+export interface HarnessMcpIntegration {
+  client: string;
+  target: string;
+  language: string;
+  content: string;
+}
+
+export interface HarnessMcpView {
+  servers: HarnessMcpServer[];
+  external_servers: string[];
+  integrations: HarnessMcpIntegration[];
+}
+
+export interface HarnessFile {
+  path: string;
+  size: number;
+}
+
+export interface HarnessStep {
+  id: string;
+  complete: boolean;
+}
+
+export interface HarnessDetail extends ExportRecipe {
+  editable: boolean;
+  project_id: string | null;
+  repo_url: string;
+  builder: HarnessBuilder | null;
+  skill_md: string;
+  pipeline: Record<string, unknown> | null;
+  input_schema: Record<string, unknown> | null;
+  result_schema: Record<string, unknown> | null;
+  local_servers: HarnessServer[];
+  evals: HarnessEval[];
+  files: HarnessFile[];
+  steps: HarnessStep[];
+}
+
+export interface HarnessCreate {
+  name: string;
+  template: string;
+  description?: string;
+  version?: string;
+  target?: ExportRecipeTarget;
+}
+
+export interface HarnessServerUpdate {
+  name: string;
+  source?: string;
+  requirements?: string;
+}
+
+export interface HarnessEvalUpdate {
+  name: string;
+  input: Record<string, unknown>;
+  expected: Record<string, unknown>;
+}
+
+export interface HarnessUpdate {
+  version?: string;
+  description?: string;
+  target?: ExportRecipeTarget;
+  skill_md?: string;
+  pipeline?: Record<string, unknown>;
+  input_schema?: Record<string, unknown>;
+  result_schema?: Record<string, unknown>;
+  local_servers?: HarnessServerUpdate[];
+  evals?: HarnessEvalUpdate[];
+}
+
+export interface HarnessValidation {
+  valid: boolean;
+  error: string | null;
+  checks: string[];
+  checked_at: string;
+  output: string;
 }
 
 export interface AgentEvent {

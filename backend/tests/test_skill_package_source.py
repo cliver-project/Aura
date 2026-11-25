@@ -197,6 +197,8 @@ def test_skill_documents_the_workflow_and_output_rules() -> None:
         "convert_document_into_docling_document",
         "export_docling_document_to_markdown",
         "scripts/normalize_source.py",
+        "scripts/run_evals.py",
+        "--agent-command",
         "taxonomy.json",
         "vocabulary.json",
         "rules/",
@@ -292,6 +294,7 @@ def test_pipeline_script_steps_name_existing_scripts() -> None:
     for script in scripts:
         assert (SKILL / script).is_file()
     assert (SKILL / "scripts/normalize_source.py").is_file()
+    assert (SKILL / "scripts/run_evals.py").is_file()
 
 
 def test_normalize_source_is_a_helper_not_a_pipeline_step() -> None:
@@ -320,6 +323,7 @@ def test_integration_documents_consumption_and_script_commands() -> None:
         "scripts/compose_record.py --attributes",
         "scripts/validate.py --schema",
         "scripts/check_package.py --root",
+        "scripts/run_evals.py --root",
     ):
         assert command in text
     for phrase in (

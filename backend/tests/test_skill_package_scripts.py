@@ -697,7 +697,12 @@ def demo_pipeline() -> dict[str, Any]:
                 "id": "compose_record",
                 "executor": "script",
                 "script": "scripts/compose_record.py",
-                "input": {"text": "${steps.extract_text.output.data.text}"},
+                "input": {
+                    "attributes": "${steps.extract_text.output.data.text}",
+                    "category": {"product_type": "SHIRT"},
+                    "completeness": {"missing_required": []},
+                    "compliance": {"status": "pass", "findings": []},
+                },
                 "output": {
                     "schema": "references/contracts/compose-record.schema.json",
                     "on_invalid": "stop",
@@ -810,7 +815,9 @@ def make_package(
         "validate.py",
         "check_package.py",
         "package_lib.py",
+        "normalize_source.py",
         "compose_record.py",
+        "run_evals.py",
     ):
         (root / "scripts" / name).write_text(SCRIPT_PLACEHOLDER, encoding="utf-8")
     write_json(root / "references/knowledge/demo-knowledge/manifest.json", demo_knowledge_manifest())
@@ -973,7 +980,7 @@ def test_check_package_rejects_unknown_on_invalid_policy(tmp_path: Path) -> None
 def test_check_package_rejects_unknown_step_reference(tmp_path: Path) -> None:
     package = make_package(tmp_path)
     pipeline = package_json(package, "references/pipeline.json")
-    pipeline["steps"][1]["input"]["text"] = "${steps.nope.output.data.text}"
+    pipeline["steps"][1]["input"]["attributes"] = "${steps.nope.output.data.text}"
     write_json(package / "references/pipeline.json", pipeline)
     result = run_check(package)
     assert result.returncode == 1

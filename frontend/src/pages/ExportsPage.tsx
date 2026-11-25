@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Package } from "lucide-react";
+import { Download, ExternalLink, Package, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { api } from "@/api/client";
-import type { ExportBundle, ExportRecipe } from "@/api/types";
+import type { ExportBundle, HarnessSummary, Project } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,9 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 // outlast it; the global client timeout would abort a slow but successful export.
 const EXPORT_TIMEOUT_MS = 300_000;
 
-function targetSummary(recipe: ExportRecipe): string {
-  const platform = recipe.target?.platform?.trim() ?? "";
-  const marketplaces = (recipe.target?.marketplaces ?? []).filter(Boolean);
+function targetSummary(recipe: HarnessSummary | undefined): string {
+  const platform = recipe?.target?.platform?.trim() ?? "";
+  const marketplaces = (recipe?.target?.marketplaces ?? []).filter(Boolean);
   return [platform, marketplaces.join(", ")].filter(Boolean).join(" · ");
 }
 
@@ -39,9 +40,16 @@ export function ExportsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
+  // Harness projects are the harnesses. Recipes are only joined in for the
+  // version, target, MCP, and validity metadata; built-in recipes are templates
+  // offered by the creation wizard, never listed as harnesses here.
+  const projects = useQuery({
+    queryKey: ["projects", "harness"],
+    queryFn: async () => (await api.get<Project[]>("/projects", { params: { kind: "harness" } })).data,
+  });
   const recipes = useQuery({
-    queryKey: ["export-recipes"],
-    queryFn: async () => (await api.get<ExportRecipe[]>("/export-recipes")).data,
+    queryKey: ["harnesses"],
+    queryFn: async () => (await api.get<HarnessSummary[]>("/harnesses")).data,
   });
   const history = useQuery({
     queryKey: ["exports"],
@@ -49,11 +57,11 @@ export function ExportsPage() {
   });
 
   const exportRecipe = useMutation({
-    mutationFn: async (recipe: ExportRecipe) =>
+    mutationFn: async (name: string) =>
       (
         await api.post<ExportBundle>(
           "/exports",
-          { recipe: recipe.name },
+          { recipe: name },
           { timeout: EXPORT_TIMEOUT_MS },
         )
       ).data,
@@ -61,94 +69,133 @@ export function ExportsPage() {
     onError: (error: Error) =>
       toast.error(t("exports.failed"), { description: error.message }),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["export-recipes"] });
+      void queryClient.invalidateQueries({ queryKey: ["harnesses"] });
       void queryClient.invalidateQueries({ queryKey: ["exports"] });
     },
   });
 
-  const pendingRecipe = exportRecipe.isPending ? exportRecipe.variables?.name : undefined;
+  const pendingRecipe = exportRecipe.isPending ? exportRecipe.variables : undefined;
+  const recipeByName = new Map((recipes.data ?? []).map((recipe) => [recipe.name, recipe]));
+  const harnessProjects = projects.data ?? [];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">{t("exports.title")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t("exports.subtitle")}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">{t("exports.title")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("exports.subtitle")}</p>
+        </div>
+        <Button asChild>
+          <Link to="/harness/new">
+            <Plus className="size-4" />
+            {t("harness.create")}
+          </Link>
+        </Button>
       </div>
 
       <section className="space-y-3">
-        <h3 className="text-lg font-semibold">{t("exports.recipes")}</h3>
-        {recipes.isLoading ? (
+        <h3 className="text-lg font-semibold">{t("exports.projects")}</h3>
+        {projects.isLoading ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {[0, 1, 2].map((index) => (
               <Skeleton key={index} className="h-48 w-full" />
             ))}
           </div>
-        ) : recipes.isError ? (
+        ) : projects.isError ? (
           <Card>
             <CardContent className="space-y-1 py-8 text-center">
               <p className="text-sm font-medium">{t("errors.loadFailed")}</p>
-              <p className="text-xs text-muted-foreground">{recipes.error.message}</p>
+              <p className="text-xs text-muted-foreground">{projects.error.message}</p>
             </CardContent>
           </Card>
-        ) : (recipes.data ?? []).length === 0 ? (
+        ) : harnessProjects.length === 0 ? (
           <Card>
-            <CardContent className="py-12 text-center text-sm text-muted-foreground">
-              {t("exports.emptyRecipes")}
+            <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+              <p className="text-sm text-muted-foreground">{t("exports.emptyProjects")}</p>
+              <Button asChild>
+                <Link to="/harness/new">
+                  <Plus className="size-4" />
+                  {t("harness.create")}
+                </Link>
+              </Button>
             </CardContent>
           </Card>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {(recipes.data ?? []).map((recipe) => (
-              <Card key={recipe.name}>
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <CardTitle className="truncate">{recipe.name}</CardTitle>
-                      <CardDescription className="mt-1">
-                        {recipe.description || t("common.noData")}
-                      </CardDescription>
+            {harnessProjects.map((project) => {
+              const recipe = recipeByName.get(project.slug);
+              const valid = recipe?.valid ?? true;
+              return (
+                <Card key={project.id} className="flex flex-col">
+                  <CardHeader>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <CardTitle className="truncate">
+                          <Link className="hover:underline" to={`/harness/${project.slug}`}>
+                            {project.name}
+                          </Link>
+                        </CardTitle>
+                        <CardDescription className="mt-1 truncate">
+                          {project.description || project.slug}
+                        </CardDescription>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        {recipe?.version ? (
+                          <Badge variant="muted">v{recipe.version}</Badge>
+                        ) : null}
+                        <Badge variant={valid ? "success" : "destructive"}>
+                          {valid ? t("exports.valid") : t("exports.invalid")}
+                        </Badge>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-end gap-1">
-                      {recipe.version ? (
-                        <Badge variant="muted">v{recipe.version}</Badge>
+                  </CardHeader>
+                  <CardContent className="flex flex-1 flex-col justify-between gap-3 text-xs text-muted-foreground">
+                    <div className="space-y-2">
+                      <p>
+                        {t("harness.builder.template")}: {project.template || t("common.none")}
+                      </p>
+                      <p>
+                        {t("exports.target")}: {targetSummary(recipe) || t("common.none")}
+                      </p>
+                      <p>
+                        {t("exports.mcp")}:{" "}
+                        {[...(recipe?.mcp_servers ?? []), ...(recipe?.local_mcp_servers ?? [])].join(
+                          ", ",
+                        ) || t("common.none")}
+                      </p>
+                      <p>
+                        {t("exports.knowledge")}:{" "}
+                        {recipe?.knowledge.join(", ") || t("common.none")}
+                      </p>
+                      {recipe?.error ? <p className="text-destructive">{recipe.error}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`/harness/${project.slug}`}>{t("harness.open")}</Link>
+                      </Button>
+                      {project.repo_url ? (
+                        <Button variant="ghost" size="sm" asChild>
+                          <a href={project.repo_url} target="_blank" rel="noreferrer">
+                            <ExternalLink className="size-3.5" />
+                            {t("projects.openRepo")}
+                          </a>
+                        </Button>
                       ) : null}
-                      <Badge variant={recipe.source === "private" ? "info" : "secondary"}>
-                        {recipe.source === "private"
-                          ? t("exports.sourcePrivate")
-                          : t("exports.sourceBuiltin")}
-                      </Badge>
-                      <Badge variant={recipe.valid ? "success" : "destructive"}>
-                        {recipe.valid ? t("exports.valid") : t("exports.invalid")}
-                      </Badge>
+                      <Button
+                        size="sm"
+                        disabled={!valid || pendingRecipe === project.slug}
+                        onClick={() => exportRecipe.mutate(project.slug)}
+                      >
+                        <Package className="size-3.5" />
+                        {pendingRecipe === project.slug
+                          ? t("exports.exporting")
+                          : t("exports.export")}
+                      </Button>
                     </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs text-muted-foreground">
-                  <p>
-                    {t("exports.target")}: {targetSummary(recipe) || t("common.none")}
-                  </p>
-                  <p>
-                    {t("exports.mcp")}: {recipe.mcp_servers.join(", ") || t("common.none")}
-                  </p>
-                  <p>
-                    {t("exports.knowledge")}: {recipe.knowledge.join(", ") || t("common.none")}
-                  </p>
-                  {recipe.error ? <p className="text-destructive">{recipe.error}</p> : null}
-                  <div className="pt-1">
-                    <Button
-                      size="sm"
-                      disabled={!recipe.valid || pendingRecipe === recipe.name}
-                      onClick={() => exportRecipe.mutate(recipe)}
-                    >
-                      <Package className="size-3.5" />
-                      {pendingRecipe === recipe.name
-                        ? t("exports.exporting")
-                        : t("exports.export")}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </section>

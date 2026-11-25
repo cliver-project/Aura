@@ -58,6 +58,12 @@ async def update_server(
     if server is None:
         raise HTTPException(status_code=404, detail="MCP server not found")
     updates: dict[str, Any] = payload.model_dump(exclude_unset=True)
+    null_fields = sorted(field for field, value in updates.items() if value is None)
+    if null_fields:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Fields cannot be null: {', '.join(null_fields)}",
+        )
     if updates.get("transport") and updates["transport"] not in {"stdio", "http", "sse"}:
         raise HTTPException(status_code=422, detail="Transport must be stdio, http, or sse")
     if "source_type" in updates and updates["source_type"] not in SOURCE_TYPES:

@@ -10,6 +10,10 @@ processes around self-hosted [Gitea](https://github.com/go-gitea/gitea), with a
 unified web UI for projects, requirements, agents, skills, MCP servers, runs, and
 global settings.
 
+Aura is also a **harness builder**: it packages a skill, its MCP servers,
+knowledge datasets, contracts, and golden evaluation cases into a
+self-contained harness, exported as a deterministic, statically validated zip.
+
 ## What it does
 
 1. Create a project. Aura creates a public Gitea repository on the local-only
@@ -403,31 +407,76 @@ unit economics, and a final business report.
   RAGFlow knowledge; the server is skipped under `mcp: all` and rejected when
   named explicitly.
 
-## Harness exports
+## Harness builder
 
-The **Exports** page (`/exports`, labelled **Harnesses** in the UI) turns a
-skill into a **harness**: a self-contained, statically validated package that an
-enterprise agent can run without Aura installed.
+Aura is a harness builder. The **Harnesses** page (`/harness`) lists your
+harness projects and their export history; each harness is a self-contained,
+statically validated package that an enterprise agent can run without Aura
+installed. Built-in recipes are internal seeds: the UI lists harness projects,
+not built-in recipes, and new projects clone an existing harness project.
 
+- **Harness projects.** A harness is a project kind with its own pipeline.
+  Create one from the **Projects** page (**Harness project** kind,
+  `harness-builder` pipeline) or from **Create harness** (`/harness/new`).
+  Aura initializes a Gitea repository, clones an existing harness project into
+  it (or materializes a built-in seed under the project's own name), checks out
+  the working copy at `var/bundles/<name>/`, and routes the project to
+  `/harness/:name`. Every builder save, validation, and eval run is committed
+  and pushed, so the repository records the whole build process and its eval
+  data.
+- **Build in the UI.** The wizard walks through basics, input and result
+  contracts, `SKILL.md`, the harness pipeline, a bundled MCP server, and golden
+  evals; each step can be saved and reopened. Validation (`/harness/:name`)
+  runs the recipe check and the package checker, shows the result, and marks
+  the record stale after external edits. **Run evals** executes the harness's
+  `scripts/run_evals.py` and shows passed and failed cases, per-case failures,
+  and runner output. The **MCP** tab shows each bundled server's transport,
+  endpoint, standalone launch command, tools, resources, and prompts, plus
+  copyable WorkBuddy, Codex, and generic streamable HTTP client
+  configurations. Built-in seeds stay read-only; a harness project is
+  editable.
 - **Locations.** Export recipes live under `bundles/<name>/` (built-in) and
   `var/bundles/<name>/` (owner-private, overriding a built-in recipe with the
   same name). Knowledge datasets live under `knowledge/<name>/` (shared) and
   `var/knowledge/<name>/` (owner-private, taking precedence); a recipe may also
   carry recipe-local knowledge under `<recipe>/knowledge/`.
 - **What an export contains.** One export copies `SKILL.md`, `mcp.json`,
-  scripts, references, contracts, knowledge, eval examples, and
-  `references/provenance.json` into a deterministic zip. The packaged
-  `scripts/check_package.py` and a secret scan validate the package statically.
+  scripts, references, contracts, knowledge, eval examples, bundled local MCP
+  server source, and `references/provenance.json` into a deterministic zip.
+  Generated servers get a stdio launch entry in `mcp.json` and
+  `source_type: "generated"` in provenance. Servers that expose a FastAPI
+  router also get `integrations/` with WorkBuddy, Codex, and generic HTTP
+  configurations. The packaged `scripts/check_package.py` and a secret scan
+  validate the package statically.
 - **Storage.** Packages are written to `var/exports/<bundle-id>.zip` with a
   `.sha256` sidecar; the export history keeps the checksum and manifest, and
   the same inputs always produce the same checksum.
-- **Built-in harness.** `product-attribute-structuring` pins Docling to local
+- **Built-in seeds.** `product-attribute-structuring` pins Docling to local
   conversion (`docling-mcp[local]==2.2.1`) and uses the
   `amazon-us-eu-apparel` knowledge dataset to structure supplier copy or OCR
-  text into Amazon apparel product records.
+  text into Amazon apparel product records. `image-cutout-white-background`
+  is the end-to-end builder example: its skill asks the user for an image,
+  target width and height, and DPI; a self-contained FastAPI MCP server
+  (`mcp_servers/image_cutout/`) cuts out the subject and renders an RGB PNG on
+  an exact `#FFFFFF` background with no semi-transparent fringe. The server
+  exposes a FastAPI router for `include_router`, a standalone app for
+  `uvicorn`, and a stdio entry point; authentication belongs to the host app.
+  Five golden evals check dimensions, DPI, exact white, and subject pixels.
+  Seeds are not listed in the UI; creating a project with a seed's name
+  materializes it as a private harness project.
+- **Self-validating.** The built-in harness ships `scripts/run_evals.py`.
+  Replay mode runs offline: it validates the package, executes every
+  deterministic step, replays the expected agent outputs and any recorded
+  non-text extraction, validates every step against its contract, compares the
+  final record, and verifies evidence quotes against the extracted text or a
+  table row and against each attribute's raw text. Live mode delegates agent
+  and non-text tool steps to
+  owner-supplied runtime commands, replays any step without a matching command,
+  and compares the final constraints.
 - **Aura never executes the exported flow.** Export only reads recipe, skill,
   and knowledge files, writes the package, and records history; it does not run
-  the skill or call MCP tools.
+  the skill or call MCP tools. The packaged eval runner is run by the owner or
+  the enterprise, not by Aura.
 
 ## Security posture
 

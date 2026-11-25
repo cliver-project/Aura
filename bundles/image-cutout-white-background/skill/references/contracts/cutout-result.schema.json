@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cutout-result.schema.json",
+  "schema_version": "1.0",
+  "title": "White-background cutout result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "output_path",
+    "width",
+    "height",
+    "dpi",
+    "background",
+    "has_alpha",
+    "mask_source",
+    "alpha_threshold",
+    "edge_erode",
+    "subject_pixels",
+    "sha256"
+  ],
+  "properties": {
+    "output_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path to the generated PNG."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8192
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8192
+    },
+    "dpi": {
+      "type": "integer",
+      "minimum": 72,
+      "maximum": 1200
+    },
+    "background": {
+      "const": "#FFFFFF",
+      "description": "The only background colour in the output."
+    },
+    "has_alpha": {
+      "const": false,
+      "description": "The output is RGB; it never carries an alpha channel."
+    },
+    "mask_source": {
+      "type": "string",
+      "enum": ["alpha", "rembg"],
+      "description": "The source actually used to build the binary mask."
+    },
+    "alpha_threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255
+    },
+    "edge_erode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "subject_pixels": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Number of opaque subject pixels after scaling."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the output PNG bytes."
+    }
+  }
+}

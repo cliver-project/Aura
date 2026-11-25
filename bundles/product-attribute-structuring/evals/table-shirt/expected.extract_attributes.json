@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "extract_attributes",
+  "status": "ok",
+  "data": {
+    "product_id": "table-shirt",
+    "marketplace": "ATVPDKIKX0DER",
+    "attributes": {
+      "material": {
+        "value": "100% Cotton",
+        "raw": "100% Cotton",
+        "unit": null,
+        "confidence": 0.97,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Material 100% Cotton"
+          }
+        ]
+      },
+      "color": {
+        "value": "Navy Blue",
+        "raw": "Navy Blue",
+        "unit": null,
+        "confidence": 0.95,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Color Navy Blue"
+          }
+        ]
+      },
+      "size": {
+        "value": "Medium",
+        "raw": "Medium",
+        "unit": null,
+        "confidence": 0.96,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Size Medium"
+          }
+        ]
+      },
+      "department": {
+        "value": "Men",
+        "raw": "Men",
+        "unit": null,
+        "confidence": 0.94,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Department Men"
+          }
+        ]
+      },
+      "target_gender": {
+        "value": "Men",
+        "raw": "Men",
+        "unit": null,
+        "confidence": 0.94,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Gender Men"
+          }
+        ]
+      },
+      "age_range_description": {
+        "value": "Adult",
+        "raw": "Adult",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Age range Adult"
+          }
+        ]
+      },
+      "apparel_size_system": {
+        "value": "US",
+        "raw": "US",
+        "unit": null,
+        "confidence": 0.95,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Size system US"
+          }
+        ]
+      },
+      "apparel_size_class": {
+        "value": "Alpha",
+        "raw": "Alpha",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Size class Alpha"
+          }
+        ]
+      },
+      "style": {
+        "value": "Button-Down",
+        "raw": "Button-Down",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Style Button-Down"
+          }
+        ]
+      },
+      "pattern": {
+        "value": "Solid",
+        "raw": "Solid",
+        "unit": null,
+        "confidence": 0.92,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Pattern Solid"
+          }
+        ]
+      },
+      "neck_style": {
+        "value": "Spread Collar",
+        "raw": "Spread Collar",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Neck style Spread Collar"
+          }
+        ]
+      },
+      "sleeve_length": {
+        "value": "Long Sleeve",
+        "raw": "Long Sleeve",
+        "unit": null,
+        "confidence": 0.9,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Sleeve length Long Sleeve"
+          }
+        ]
+      },
+      "length": {
+        "value": "Regular",
+        "raw": "Regular",
+        "unit": null,
+        "confidence": 0.88,
+        "evidence": [
+          {
+            "source": "source.txt",
+            "locator": "table:1",
+            "quote": "Length Regular"
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

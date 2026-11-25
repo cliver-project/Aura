@@ -10,12 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from aura.api import (
     agents,
     exports,
+    harnesses,
     health,
     knowledge,
     mcp,
     onboarding,
     pipeline,
     pipeline_templates,
+    project_pipelines,
     projects,
     requirements,
     runs,
@@ -71,11 +73,13 @@ def create_app(startup: bool = True) -> FastAPI:
     app.include_router(knowledge.router)
     app.include_router(settings_api.router)
     app.include_router(projects.router)
+    app.include_router(project_pipelines.router)
     app.include_router(requirements.project_router)
     app.include_router(requirements.router)
     app.include_router(runs.router)
     app.include_router(skills.router)
     app.include_router(exports.router)
+    app.include_router(harnesses.router)
     app.include_router(pipeline_templates.router)
     app.include_router(agents.router)
     app.include_router(mcp.router)

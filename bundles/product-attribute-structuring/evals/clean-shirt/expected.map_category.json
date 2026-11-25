@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "map_category",
+  "status": "ok",
+  "data": {
+    "product_type": "SHIRT",
+    "path": [
+      "Clothing, Shoes & Jewelry",
+      "Men",
+      "Clothing",
+      "Shirts"
+    ],
+    "confidence": 0.97
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

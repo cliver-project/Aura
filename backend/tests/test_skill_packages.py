@@ -25,6 +25,7 @@ from aura.services.skill_packages import (
     Recipe,
     RecipeError,
     SkillPackagesService,
+    _redact_error,
     _scan_text,
 )
 
@@ -197,6 +198,7 @@ def test_list_recipes_reports_full_valid_view(tmp_path: Path) -> None:
             "skill_name": "demo",
             "target": {"platform": "demo", "marketplaces": ["MARKETPLACE"]},
             "mcp_servers": ["docling"],
+            "local_mcp_servers": [],
             "knowledge": ["demo-knowledge"],
             "valid": True,
             "error": None,
@@ -501,6 +503,13 @@ FAILING_CHECKER_STUB = (
     "import sys\n"
     "\n"
     'print("stub failure: package is broken")\n'
+    "sys.exit(1)\n"
+)
+LEAKY_FAILING_CHECKER_STUB = (
+    "import sys\n"
+    "\n"
+    'print("checker exploded: sk-abcdefghijklmnopqrstuvwxyz")\n'
+    'print("Authorization: Bearer abcdefghijklmnopqrstuvwxyz")\n'
     "sys.exit(1)\n"
 )
 
@@ -971,6 +980,25 @@ def test_build_rejects_secret_marker_assignment(tmp_path: Path) -> None:
         service.build(recipe, servers, "bundle-1")
 
 
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-32", "latin-1"])
+def test_build_scans_non_utf8_encoded_secrets(
+    tmp_path: Path, encoding: str
+) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "notes.md").write_bytes(
+        "café SERVICE_API_KEY=supersecret\n".encode(encoding)
+    )
+    with pytest.raises(PackageError, match="secret scan failed"):
+        service.build(recipe, servers, "bundle-1")
+
+
+def test_build_skips_binary_assets_that_are_not_text(tmp_path: Path) -> None:
+    service, recipe, servers = make_export_fixture(tmp_path)
+    (recipe.skill_source / "references" / "asset.bin").write_bytes(bytes(range(256)))
+    build = service.build(recipe, servers, "bundle-1")
+    assert build.zip_path.is_file()
+
+
 def test_build_rejects_literal_bearer_value(tmp_path: Path) -> None:
     service, recipe, servers = make_export_fixture(tmp_path)
     (recipe.skill_source / "references" / "notes.md").write_text(
@@ -978,6 +1006,46 @@ def test_build_rejects_literal_bearer_value(tmp_path: Path) -> None:
     )
     with pytest.raises(PackageError, match="Bearer"):
         service.build(recipe, servers, "bundle-1")
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["proxy_authorization", "X-Authorization"],
+)
+def test_scan_text_flags_prefixed_authorization_bearer(header: str) -> None:
+    findings = _scan_text(f"{header}: Bearer abc123def456ghi789")
+    assert any("Bearer" in finding for finding in findings)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+        "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----",
+    ],
+)
+def test_scan_text_flags_non_pem_private_key_headers(header: str) -> None:
+    assert "private key header" in _scan_text(header)
+
+
+def test_redact_error_masks_credentials_without_touching_reason() -> None:
+    text = (
+        "checker failed\n"
+        "SERVICE_API_KEY=supersecret\n"
+        "Authorization: Bearer abc123def456ghi789\n"
+        "see https://user:glpat-abcdefghijklmnop@example.com/mcp\n"
+        "token sk-abcdefghijklmnopqrstuvwxyz\n"
+    )
+    redacted = _redact_error(text)
+    for secret in (
+        "supersecret",
+        "abc123def456ghi789",
+        "glpat-abcdefghijklmnop",
+        "sk-abcdefghijklmnopqrstuvwxyz",
+    ):
+        assert secret not in redacted
+    assert "checker failed" in redacted
+    assert "[redacted" in redacted
 
 
 @pytest.mark.parametrize(
@@ -1323,6 +1391,65 @@ async def test_unexpected_build_error_records_failed_row(
     row = session.added[-1]
     assert row.status == "failed"
     assert row.error == "disk full"
+
+
+async def test_checker_output_is_redacted_in_error_and_failed_row(tmp_path: Path) -> None:
+    service, session = make_export_session(tmp_path)
+    (service.bundles_dir / DEMO_SKILL / "skill" / "scripts" / "check_package.py").write_text(
+        LEAKY_FAILING_CHECKER_STUB, encoding="utf-8"
+    )
+    with pytest.raises(PackageError) as excinfo:
+        await service.export(session, DEMO_SKILL)
+    row = session.added[-1]
+    assert row.status == "failed"
+    for message in (str(excinfo.value), row.error):
+        assert "sk-abcdefghijklmnopqrstuvwxyz" not in message
+        assert "Bearer abcdefghijklmnopqrstuvwxyz" not in message
+        assert "[redacted" in message
+
+
+async def test_sidecar_failure_removes_zip_and_records_failed_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, session = make_export_session(tmp_path)
+
+    def explode(*args: Any, **kwargs: Any) -> None:
+        raise OSError("sidecar full")
+
+    monkeypatch.setattr("aura.services.skill_packages._write_sidecar", explode)
+    with pytest.raises(PackageError, match="sidecar full"):
+        await service.export(session, DEMO_SKILL)
+    assert session.added[-1].status == "failed"
+    assert list(service.exports_dir.glob("*.zip")) == []
+    assert list(service.exports_dir.glob("*.zip.sha256")) == []
+
+
+class _CommitFailingSession(_ExportSession):
+    def __init__(self, servers: list[McpServer] | None = None) -> None:
+        super().__init__(servers)
+        self.rollbacks = 0
+
+    async def commit(self) -> None:
+        raise RuntimeError("db down")
+
+    async def rollback(self) -> None:
+        self.rollbacks += 1
+
+
+async def test_failed_row_commit_error_does_not_mask_build_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = make_service(tmp_path)
+    make_export_bundle(service.bundles_dir)
+    session = _CommitFailingSession([make_export_server()])
+
+    def explode(recipe: Recipe, servers: list[McpServer], bundle_id: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(service, "build", explode)
+    with pytest.raises(OSError, match="disk full"):
+        await service.export(session, DEMO_SKILL)
+    assert session.rollbacks == 1
 
 
 # ---------------------------------------------------------------------------

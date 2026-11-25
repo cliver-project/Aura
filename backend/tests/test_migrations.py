@@ -63,6 +63,12 @@ def test_offline_upgrade_renders_all_tables() -> None:
     assert "ADD COLUMN source_url VARCHAR(500) DEFAULT '' NOT NULL" in sql
     assert "ADD COLUMN health_check JSON DEFAULT '{}' NOT NULL" in sql
     assert "CREATE INDEX ix_export_bundles_name" in sql
+    assert "ALTER TABLE projects ADD COLUMN kind VARCHAR(20) DEFAULT 'code' NOT NULL" in sql
+    assert (
+        "ALTER TABLE projects ADD COLUMN pipeline_template VARCHAR(64) "
+        "DEFAULT 'code-default' NOT NULL"
+    ) in sql
+    assert "CREATE INDEX ix_projects_kind ON projects (kind)" in sql
 
 
 @pytest.mark.skipif(

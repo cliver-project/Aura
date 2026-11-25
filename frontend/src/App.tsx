@@ -12,6 +12,8 @@ import { queryClient } from "@/lib/queryClient";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ExportsPage } from "@/pages/ExportsPage";
+import { HarnessBuilderPage } from "@/pages/HarnessBuilderPage";
+import { HarnessDetailPage } from "@/pages/HarnessDetailPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { McpServersPage } from "@/pages/McpServersPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
@@ -44,7 +46,11 @@ function AppRoutes() {
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/pipelines" element={<PipelinesPage />} />
-        <Route path="/exports" element={<ExportsPage />} />
+        <Route path="/harness" element={<ExportsPage />} />
+        <Route path="/harness/new" element={<HarnessBuilderPage />} />
+        <Route path="/harness/:name" element={<HarnessDetailPage />} />
+        <Route path="/harness/:name/edit" element={<HarnessBuilderPage />} />
+        <Route path="/exports" element={<Navigate to="/harness" replace />} />
         <Route path="/mcp" element={<McpServersPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

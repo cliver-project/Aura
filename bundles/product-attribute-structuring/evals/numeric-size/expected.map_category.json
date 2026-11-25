@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "skill": "product-attribute-structuring",
+  "step": "map_category",
+  "status": "ok",
+  "data": {
+    "product_type": "DRESS",
+    "path": [
+      "Clothing, Shoes & Jewelry",
+      "Women",
+      "Clothing",
+      "Dresses"
+    ],
+    "confidence": 0.93
+  },
+  "artifacts": [],
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

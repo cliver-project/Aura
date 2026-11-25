@@ -150,6 +150,30 @@ async def test_update_rejects_unknown_source_type(app, session: FakeSession) -> 
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["description", "source_url", "version", "license", "health_check"],
+)
+async def test_update_rejects_explicit_null_for_non_nullable_field(
+    app, session: FakeSession, field: str
+) -> None:
+    session.rows[(McpServer, "m1")] = SimpleNamespace(
+        id="m1",
+        description="Demo.",
+        transport="stdio",
+        source_url="https://example.com/mcp",
+        version="1.0.0",
+        license="MIT",
+        health_check={},
+    )
+
+    async with await _client(app) as client:
+        response = await client.patch("/api/mcp-servers/m1", json={field: None})
+
+    assert response.status_code == 422
+    assert field in response.json()["detail"]
+
+
 async def test_create_persists_provenance_and_masks_secrets(app, session: FakeSession) -> None:
     payload = {
         "name": "docling",

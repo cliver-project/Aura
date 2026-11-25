@@ -12,6 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aura.models import Project, Requirement
 from aura.services.git_workspace import GitError, GitWorkspace
 from aura.services.gitea import GiteaClient, GiteaError
+from aura.services.project_pipelines import (
+    PROJECT_KINDS,
+    ProjectPipelineError,
+    validate_project_pipeline,
+)
 from aura.services.repo_seed import seed_files, write_files
 from aura.services.settings_service import SettingsService
 
@@ -43,8 +48,11 @@ async def create_project(
     slug: str,
     description: str,
     template: str = "python-web",
+    kind: str = "code",
+    pipeline_template: str = "code-default",
 ) -> Project:
     """Create a Gitea repository, seed it, then persist the project row."""
+    validate_project_pipeline(kind, pipeline_template)
     runtime = await SettingsService.effective_raw(session)
     owner = str(runtime.get("gitea_owner") or runtime.get("gitea_user") or "aura")
     slug = slug.strip() or slugify(name)
@@ -96,6 +104,8 @@ async def create_project(
         repo_name=str(repo.get("name") or slug),
         default_branch="main",
         template=template,
+        kind=kind,
+        pipeline_template=pipeline_template,
     )
     session.add(project)
     await session.commit()
@@ -103,12 +113,19 @@ async def create_project(
     return project
 
 
-async def list_projects(session: AsyncSession) -> list[tuple[Project, int]]:
+async def list_projects(
+    session: AsyncSession, kind: str | None = None
+) -> list[tuple[Project, int]]:
+    if kind is not None and kind not in PROJECT_KINDS:
+        raise ProjectPipelineError(f"unknown project kind: {kind}")
     counts = (
         await session.execute(
             select(Requirement.project_id, func.count(Requirement.id)).group_by(Requirement.project_id)
         )
     ).all()
     count_map = {project_id: count for project_id, count in counts}
-    projects = (await session.execute(select(Project).order_by(Project.created_at.desc()))).scalars().all()
+    statement = select(Project).order_by(Project.created_at.desc())
+    if kind is not None:
+        statement = statement.where(Project.kind == kind)
+    projects = (await session.execute(statement)).scalars().all()
     return [(project, count_map.get(project.id, 0)) for project in projects]

@@ -28,7 +28,7 @@ const NAV = [
   { to: "/agents", labelKey: "nav.agents", icon: Bot },
   { to: "/skills", labelKey: "nav.skills", icon: Sparkles },
   { to: "/pipelines", labelKey: "nav.pipelines", icon: Workflow },
-  { to: "/exports", labelKey: "nav.exports", icon: Package },
+  { to: "/harness", labelKey: "nav.exports", icon: Package },
   { to: "/mcp", labelKey: "nav.mcp", icon: Plug },
   { to: "/runs", labelKey: "nav.runs", icon: PlaySquare },
   { to: "/settings", labelKey: "nav.settings", icon: Settings },

@@ -45,6 +45,13 @@ harness version instead.
    Validate `references/examples/<case>/expected.*.json` against the step
    contracts, then compare the final record's category, missing-required
    list, compliance status, and review flag with the expected values.
+9. **Use the packaged runner for a first pass.** `python scripts/run_evals.py
+   --root .` performs the static check, runs the deterministic steps, replays
+   the expected agent outputs, and compares every final record. Add
+   `--agent-command <command>` to delegate agent and validator steps, and
+   `--tool-command <command>` to delegate image or PDF extraction, to the
+   enterprise runtime; a step without a matching command is replayed. The
+   runner never calls a model or MCP server itself.
 
 If the runtime cannot run stdio servers or packaged scripts, it can use the
 contracts, knowledge, and rules directly and substitute its own OCR endpoint.
@@ -74,11 +81,42 @@ without collisions, because nothing in the package is mutable state.
 
 `python scripts/check_package.py --root .` is the static self-check: it
 verifies the manifest files, front matter, contracts, pipeline references,
-capability references, and required files before any run. The harness carries
+capability references, and required files before any run. It also enforces the
+packaged runner's fixed interface: a `product` input, exactly one
+`document.extract_text` tool step with a `uri` input and the `ocr-text`
+contract, and only the runner's mapped scripts with their exact input keys, so
+a package that passes the check is runnable. The harness carries
 its own golden cases under `references/examples/` and never shares an eval set
 with another harness; each harness version owns its cases and expected
 constraints. Record eval results per harness version so a contract or
 knowledge change is traceable to the run that proved it.
+
+`python scripts/run_evals.py --root .` is the deterministic golden-case
+runner. Replay mode is offline: it validates the package, runs the text
+extraction helper and every script step, replays the expected agent outputs,
+validates every step-result against its contract, and compares the final
+record with its expected value. It also verifies that the final `product_id`
+matches `input.json` and that every evidence quote is an exact substring of
+the extracted text or a table row, contains its attribute's `raw` text, and
+cites the extraction's source name. The run
+is live when either command is supplied: `--agent-command` delegates agent
+and validator steps, and `--tool-command` delegates non-text tool steps;
+steps without a matching command are replayed. Each command receives one JSON
+request on stdin (with `root`, `case`, `step`, resolved `input`, and
+`output_schema`) and must write exactly one step-result object to stdout.
+Live comparison checks normalized attribute values and units, category,
+missing-required list, compliance status and findings, review flag, and
+evidence quotes and sources rather than exact record equality, because model
+confidence and raw evidence spans vary. Only a delegated step is retried
+under `retry_once` or `retry_once_then_review`. A non-text case without a
+tool command replays its recorded `expected.extract_text.json` when the case
+contains one, so recording an OCR result keeps the case runnable offline; a
+case with neither is skipped. The report counts `passed`, `failed`,
+`needs_review`, and `skipped` separately; a non-zero exit means a case failed,
+needs review, or the package is invalid. Use `--case <name>` (repeatable) to
+run selected cases, `--output-dir <dir>` to write every produced step-result
+envelope outside the package for inspection, and `--approve-review` to
+simulate human approval for `review_gate` steps.
 
 ## MCP configuration and `${ENV_VAR}` resolution
 
@@ -100,13 +138,14 @@ Run scripts from the package root with Python 3.10+; they use the standard
 library only.
 
 ```sh
-python scripts/normalize_source.py --input <source-or-extraction.json> --source-name <source.txt> --source-kind text|image|pdf --output <extract_text.result.json>
+python scripts/normalize_source.py --input <source-or-extraction.json> --source-name <source.txt> --source-kind text|image|pdf --step <pipeline-step-id> --output <extract_text.result.json>
 python scripts/normalize_units.py --input <extract_attributes.result.json> --vocabulary references/knowledge/amazon-us-eu-apparel/vocabulary.json --output <normalize_units.result.json>
 python scripts/check_completeness.py --input <normalize_units.result.json> --category <map_category.result.json> --taxonomy references/knowledge/amazon-us-eu-apparel/taxonomy.json --output <check_completeness.result.json>
 python scripts/rules.py --input <normalize_units.result.json> --category <map_category.result.json> --rules references/knowledge/amazon-us-eu-apparel/rules --output <check_compliance.result.json>
 python scripts/compose_record.py --attributes <normalize_units.result.json> --category <map_category.result.json> --completeness <check_completeness.result.json> --compliance <check_compliance.result.json> --output <compose_record.result.json>
 python scripts/validate.py --schema <contract> --input <step-result.json>
 python scripts/check_package.py --root .
+python scripts/run_evals.py --root .
 ```
 
 `normalize_source.py` is a helper for `extract_text`, not an eighth pipeline

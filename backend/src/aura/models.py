@@ -48,6 +48,12 @@ class Project(Base, TimestampMixin):
     repo_name: Mapped[str] = mapped_column(String(120), nullable=False)
     default_branch: Mapped[str] = mapped_column(String(120), default="main", nullable=False)
     template: Mapped[str] = mapped_column(String(50), default="blank", nullable=False)
+    kind: Mapped[str] = mapped_column(
+        String(20), default="code", nullable=False, index=True
+    )
+    pipeline_template: Mapped[str] = mapped_column(
+        String(64), default="code-default", nullable=False
+    )
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False)
     ragflow_dataset_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
 

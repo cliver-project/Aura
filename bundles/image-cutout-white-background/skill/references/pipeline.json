@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "name": "image-cutout-white-background",
+  "target": {
+    "platform": "generic",
+    "marketplaces": ["local"]
+  },
+  "inputs": {
+    "image": {
+      "schema": "references/contracts/image-input.schema.json"
+    }
+  },
+  "capabilities": {
+    "image.cutout_white_background": {
+      "server": "image-cutout",
+      "tool": "cutout_white_background"
+    }
+  },
+  "steps": [
+    {
+      "id": "cutout",
+      "executor": "tool",
+      "capability": "image.cutout_white_background",
+      "input": {
+        "image_path": "${inputs.image.image_path}",
+        "output_path": "${inputs.image.output_path}",
+        "width": "${inputs.image.width}",
+        "height": "${inputs.image.height}",
+        "dpi": "${inputs.image.dpi}",
+        "mask_source": "${inputs.image.mask_source}",
+        "alpha_threshold": "${inputs.image.alpha_threshold}",
+        "edge_erode": "${inputs.image.edge_erode}"
+      },
+      "output": {
+        "schema": "references/contracts/cutout-result.schema.json",
+        "on_invalid": "stop"
+      }
+    }
+  ]
+}

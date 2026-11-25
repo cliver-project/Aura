@@ -15,6 +15,32 @@ from typing import Any
 
 SKILL = "product-attribute-structuring"
 ENVELOPE_VERSION = "1.0"
+EXTRACTION_CAPABILITY = "document.extract_text"
+EXTRACTION_SCHEMA = "references/contracts/ocr-text.schema.json"
+# The packaged eval runner executes only these deterministic scripts. Each
+# maps the pipeline input key to the script's command-line flag.
+SCRIPT_ARGUMENTS = {
+    "scripts/normalize_units.py": {
+        "attributes": "--input",
+        "vocabulary": "--vocabulary",
+    },
+    "scripts/check_completeness.py": {
+        "attributes": "--input",
+        "category": "--category",
+        "taxonomy": "--taxonomy",
+    },
+    "scripts/rules.py": {
+        "attributes": "--input",
+        "category": "--category",
+        "rules": "--rules",
+    },
+    "scripts/compose_record.py": {
+        "attributes": "--attributes",
+        "category": "--category",
+        "completeness": "--completeness",
+        "compliance": "--compliance",
+    },
+}
 ENVELOPE_KEYS = (
     "schema_version",
     "skill",

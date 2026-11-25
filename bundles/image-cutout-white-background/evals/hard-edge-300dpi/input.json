@@ -1,0 +1,10 @@
+{
+  "image_path": "input.png",
+  "output_path": "out.png",
+  "width": 24,
+  "height": 24,
+  "dpi": 300,
+  "mask_source": "alpha",
+  "alpha_threshold": 128,
+  "edge_erode": 1
+}

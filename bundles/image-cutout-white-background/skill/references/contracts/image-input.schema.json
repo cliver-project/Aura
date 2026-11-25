@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "image-input.schema.json",
+  "schema_version": "1.0",
+  "title": "Image cutout input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image_path", "output_path", "width", "height", "dpi"],
+  "properties": {
+    "image_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the source image (PNG, JPEG, or WebP)."
+    },
+    "output_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Destination path for the finished PNG."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8192,
+      "description": "Output width in pixels."
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8192,
+      "description": "Output height in pixels."
+    },
+    "dpi": {
+      "type": "integer",
+      "minimum": 72,
+      "maximum": 1200,
+      "description": "PNG resolution metadata in dots per inch."
+    },
+    "mask_source": {
+      "type": "string",
+      "enum": ["auto", "alpha", "rembg"],
+      "default": "auto",
+      "description": "Use the image alpha channel or run rembg for opaque photos."
+    },
+    "alpha_threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255,
+      "default": 128,
+      "description": "Alpha values at or above this become fully opaque."
+    },
+    "edge_erode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2,
+      "default": 1,
+      "description": "Pixels to remove from the binary subject mask."
+    }
+  }
+}

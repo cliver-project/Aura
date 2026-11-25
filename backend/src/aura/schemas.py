@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from aura.config import default_ragflow_url
+from aura.services.project_pipelines import (
+    default_pipeline_for_kind,
+    validate_project_pipeline,
+)
 
 
 class ORMModel(BaseModel):
@@ -37,10 +41,37 @@ class ProjectCreate(BaseModel):
     slug: str = Field(default="", max_length=120)
     description: str = ""
     template: str = "python-web"
+    kind: Literal["code", "harness"] = "code"
+    pipeline_template: str = ""
+    # Harness projects may pin the template version and target at creation;
+    # code projects ignore both.
+    version: str = Field(default="0.1.0", max_length=40)
+    target: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _resolve_pipeline(self) -> ProjectCreate:
+        if not self.pipeline_template:
+            self.pipeline_template = default_pipeline_for_kind(self.kind)
+        validate_project_pipeline(self.kind, self.pipeline_template)
+        return self
 
 
 class ProjectUpdate(BaseModel):
     ragflow_dataset_ids: list[str] | None = None
+
+
+class ProjectPipelineStepOut(BaseModel):
+    id: str
+    title: str
+    description: str = ""
+
+
+class ProjectPipelineOut(BaseModel):
+    name: str
+    title: str
+    kind: str
+    description: str
+    steps: list[ProjectPipelineStepOut] = Field(default_factory=list)
 
 
 class ProjectOut(ORMModel):
@@ -52,6 +83,8 @@ class ProjectOut(ORMModel):
     repo_name: str
     default_branch: str
     template: str
+    kind: str = "code"
+    pipeline_template: str = "code-default"
     status: str
     ragflow_dataset_ids: list[str] = Field(default_factory=list)
     created_at: datetime
@@ -222,6 +255,7 @@ class ExportRecipeOut(BaseModel):
     skill_name: str
     target: dict[str, Any]
     mcp_servers: list[str]
+    local_mcp_servers: list[str] = Field(default_factory=list)
     knowledge: list[str]
     valid: bool = True
     error: str | None = None
@@ -242,6 +276,198 @@ class ExportBundleOut(BaseModel):
     error: str | None = None
     created_at: datetime
     finished_at: datetime | None = None
+
+
+# --- harness builder --------------------------------------------------------
+
+
+class HarnessSummaryOut(ExportRecipeOut):
+    editable: bool = False
+    project_id: str | None = None
+    repo_url: str = ""
+
+
+class HarnessValidationRecordOut(BaseModel):
+    valid: bool
+    error: str | None = None
+    checks: list[str] = Field(default_factory=list)
+    checked_at: str = ""
+    stale: bool = False
+
+
+class HarnessEvalCaseResultOut(BaseModel):
+    name: str = ""
+    status: str = ""
+    failures: list[str] = Field(default_factory=list)
+
+
+class HarnessEvalRunOut(BaseModel):
+    status: str
+    passed: int = 0
+    failed: int = 0
+    cases: list[HarnessEvalCaseResultOut] = Field(default_factory=list)
+    summary: dict[str, Any] | None = None
+    error: str | None = None
+    checked_at: str = ""
+    exit_code: int | None = None
+    output: str = ""
+    stale: bool = False
+
+
+class HarnessBuilderOut(BaseModel):
+    schema_version: str = "1.0"
+    template: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    last_validation: HarnessValidationRecordOut | None = None
+    last_eval_run: HarnessEvalRunOut | None = None
+
+
+class HarnessServerOut(BaseModel):
+    name: str
+    directory: str
+    entrypoint: str
+    source: str = ""
+    requirements: str = ""
+    readme: str = ""
+
+
+class HarnessMcpToolOut(BaseModel):
+    name: str
+    title: str = ""
+    description: str = ""
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+
+
+class HarnessMcpResourceOut(BaseModel):
+    uri: str
+    name: str = ""
+    description: str = ""
+    mime_type: str = ""
+
+
+class HarnessMcpPromptOut(BaseModel):
+    name: str
+    description: str = ""
+    arguments: list[str] = Field(default_factory=list)
+
+
+class HarnessMcpServerInfoOut(BaseModel):
+    name: str = ""
+    title: str = ""
+    version: str = ""
+    description: str = ""
+    instructions: str = ""
+
+
+class HarnessMcpServerOut(BaseModel):
+    name: str
+    directory: str
+    entrypoint: str
+    transport: str = "stdio"
+    port: int = 0
+    endpoint: str = ""
+    standalone: str = ""
+    router: bool = False
+    standalone_app: bool = False
+    server_info: HarnessMcpServerInfoOut = Field(default_factory=HarnessMcpServerInfoOut)
+    tools: list[HarnessMcpToolOut] = Field(default_factory=list)
+    resources: list[HarnessMcpResourceOut] = Field(default_factory=list)
+    prompts: list[HarnessMcpPromptOut] = Field(default_factory=list)
+    error: str | None = None
+
+
+class HarnessMcpIntegrationOut(BaseModel):
+    client: str
+    target: str = ""
+    language: str = ""
+    content: str = ""
+
+
+class HarnessMcpOut(BaseModel):
+    servers: list[HarnessMcpServerOut] = Field(default_factory=list)
+    external_servers: list[str] = Field(default_factory=list)
+    integrations: list[HarnessMcpIntegrationOut] = Field(default_factory=list)
+
+
+class HarnessEvalOut(BaseModel):
+    name: str
+    input: dict[str, Any] = Field(default_factory=dict)
+    expected: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class HarnessFileOut(BaseModel):
+    path: str
+    size: int
+
+
+class HarnessStepOut(BaseModel):
+    id: str
+    complete: bool
+
+
+class HarnessDetailOut(ExportRecipeOut):
+    editable: bool = False
+    project_id: str | None = None
+    repo_url: str = ""
+    builder: HarnessBuilderOut | None = None
+    skill_md: str = ""
+    pipeline: dict[str, Any] | None = None
+    input_schema: dict[str, Any] | None = None
+    result_schema: dict[str, Any] | None = None
+    local_servers: list[HarnessServerOut] = Field(default_factory=list)
+    evals: list[HarnessEvalOut] = Field(default_factory=list)
+    files: list[HarnessFileOut] = Field(default_factory=list)
+    steps: list[HarnessStepOut] = Field(default_factory=list)
+
+
+class HarnessCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    template: str = Field(min_length=1, max_length=64)
+    description: str | None = Field(default=None, max_length=2000)
+    version: str = Field(default="0.1.0", min_length=5, max_length=40)
+    target: dict[str, Any] | None = None
+
+
+class HarnessServerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    source: str | None = None
+    requirements: str | None = None
+
+
+class HarnessEvalUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    input: dict[str, Any]
+    expected: dict[str, Any]
+
+
+class HarnessUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str | None = Field(default=None, max_length=40)
+    description: str | None = Field(default=None, max_length=2000)
+    target: dict[str, Any] | None = None
+    skill_md: str | None = None
+    pipeline: dict[str, Any] | None = None
+    input_schema: dict[str, Any] | None = None
+    result_schema: dict[str, Any] | None = None
+    local_servers: list[HarnessServerUpdate] | None = None
+    evals: list[HarnessEvalUpdate] | None = None
+
+
+class HarnessValidationOut(BaseModel):
+    valid: bool
+    error: str | None = None
+    checks: list[str] = Field(default_factory=list)
+    checked_at: str = ""
+    output: str = ""
 
 
 # --- skills -----------------------------------------------------------------

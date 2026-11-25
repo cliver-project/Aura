@@ -34,23 +34,31 @@ export function ProjectDetailPage() {
     enabled: Boolean(projectId),
   });
 
+  const isHarness = project.data?.kind === "harness";
+
   const requirements = useQuery({
     queryKey: ["requirements", projectId],
     queryFn: async () =>
       (await api.get<Requirement[]>(`/projects/${projectId}/requirements`)).data,
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && project.data !== undefined && !isHarness,
   });
 
   const datasets = useQuery({
     queryKey: ["knowledge-datasets"],
     queryFn: async () => (await api.get<KnowledgeDataset[]>("/knowledge/datasets")).data,
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && project.data !== undefined && !isHarness,
     retry: false,
   });
 
   useEffect(() => {
     if (project.data) setSelectedDatasets(project.data.ragflow_dataset_ids ?? []);
   }, [project.data]);
+
+  useEffect(() => {
+    if (isHarness && project.data) {
+      navigate(`/harness/${project.data.slug}`, { replace: true });
+    }
+  }, [isHarness, navigate, project.data]);
 
   const saveKnowledge = useMutation({
     mutationFn: async () =>
@@ -98,6 +106,10 @@ export function ProjectDetailPage() {
 
   if (!project.data) {
     return <p className="text-sm text-muted-foreground">{t("errors.notFound")}</p>;
+  }
+
+  if (isHarness) {
+    return null;
   }
 
   return (

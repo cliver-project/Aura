@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.db import get_session
 from aura.models import Project, Requirement
 from aura.schemas import ProjectCreate, ProjectOut, ProjectUpdate
+from aura.services.harness_builder import HarnessError
+from aura.services.harness_projects import create_harness_project
+from aura.services.project_pipelines import ProjectPipelineError
 from aura.services.projects import create_project, list_projects, repo_url
 from aura.services.settings_service import SettingsService
 
@@ -31,8 +34,15 @@ async def _to_out(session: AsyncSession, project: Project, count: int | None = N
 
 
 @router.get("", response_model=list[ProjectOut])
-async def index(session: Annotated[AsyncSession, Depends(get_session)]) -> list[ProjectOut]:
-    return [await _to_out(session, project, count) for project, count in await list_projects(session)]
+async def index(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    kind: Annotated[str | None, Query()] = None,
+) -> list[ProjectOut]:
+    try:
+        rows = await list_projects(session, kind)
+    except ProjectPipelineError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return [await _to_out(session, project, count) for project, count in rows]
 
 
 @router.post("", response_model=ProjectOut, status_code=201)
@@ -41,13 +51,28 @@ async def create(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ProjectOut:
     try:
-        project = await create_project(
-            session,
-            name=payload.name,
-            slug=payload.slug,
-            description=payload.description,
-            template=payload.template,
-        )
+        if payload.kind == "harness":
+            project = await create_harness_project(
+                session,
+                name=payload.name,
+                slug=payload.slug,
+                description=payload.description,
+                template=payload.template,
+                version=payload.version,
+                target=payload.target,
+            )
+        else:
+            project = await create_project(
+                session,
+                name=payload.name,
+                slug=payload.slug,
+                description=payload.description,
+                template=payload.template,
+                kind=payload.kind,
+                pipeline_template=payload.pipeline_template,
+            )
+    except HarnessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - surface Gitea/Git failures to the UI

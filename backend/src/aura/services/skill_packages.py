@@ -27,12 +27,13 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura.config import LOCAL_HOSTNAMES, REPO_ROOT, get_settings
 from aura.models import ExportBundle, McpServer, new_id, utcnow
+from aura.services.mcp_integrations import integration_documents
 from aura.services.mcp_service import SECRET_MARKERS
 
 NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
@@ -68,9 +69,17 @@ PROVENANCE_RELATIVE = "references/provenance.json"
 TOKEN_PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 BRACE_PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
 AUTHORIZATION_BEARER = re.compile(
-    r"(?i)\bauthorization\b[\"']?\s*[:=]\s*[\"']?\s*bearer\s+([^\s\"']+)"
+    r"(?i)(?<![A-Za-z0-9])authorization\b[\"']?\s*[:=]\s*[\"']?\s*bearer\s+([^\s\"']+)"
 )
-PRIVATE_KEY_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+PRIVATE_KEY_HEADER = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    r"|---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----"
+)
+PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    r".*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+    re.DOTALL,
+)
 URL_PATTERN = re.compile(r"https?://\S+")
 # Credential scanning needs one match per URL: compact JSON puts successive URLs
 # in a single whitespace-free run, and the scheme may be written in any case.
@@ -122,6 +131,20 @@ class PackageError(ValueError):
 
 
 @dataclass(frozen=True)
+class LocalMcpServer:
+    """A stdio MCP server implemented inside the harness directory."""
+
+    name: str
+    directory: str
+    entrypoint: str
+    version: str
+    license: str
+    description: str
+    env: dict[str, str]
+    health_check: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Recipe:
     name: str
     version: str
@@ -130,6 +153,7 @@ class Recipe:
     root: Path
     skill_source: Path
     mcp_servers: tuple[str, ...]
+    local_mcp_servers: tuple[LocalMcpServer, ...]
     knowledge: tuple[str, ...]
     evals: str | None
     target: dict[str, Any]
@@ -141,6 +165,40 @@ class ExportBuild:
     zip_path: Path
     sha256: str
     manifest: dict[str, Any]
+
+
+class _LocalMcpServerFile(BaseModel):
+    """One bundled stdio MCP server declared by ``recipe.json``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    directory: str
+    entrypoint: str
+    version: str = ""
+    license: str = ""
+    description: str = ""
+    env: dict[str, str] = Field(default_factory=dict)
+    health_check: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, value: str) -> str:
+        if not NAME_RE.fullmatch(value):
+            raise ValueError("local MCP server name must match the recipe name pattern")
+        return value
+
+    @field_validator("directory", "entrypoint")
+    @classmethod
+    def _check_relative_path(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("local MCP server path must be non-empty")
+        if value != value.strip() or "\x00" in value or "\\" in value:
+            raise ValueError("local MCP server path must be a clean relative POSIX path")
+        path = Path(value)
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError("local MCP server path must stay inside the recipe directory")
+        return value
 
 
 class _RecipeFile(BaseModel):
@@ -155,9 +213,23 @@ class _RecipeFile(BaseModel):
     skill_source: str
     skill_metadata: dict[str, str]
     mcp_servers: list[str]
+    local_mcp_servers: list[_LocalMcpServerFile] = Field(default_factory=list)
     knowledge: list[str]
     evals: str | None = None
     target: dict[str, Any]
+
+    @field_validator("local_mcp_servers")
+    @classmethod
+    def _check_local_servers(
+        cls, value: list[_LocalMcpServerFile]
+    ) -> list[_LocalMcpServerFile]:
+        names = [server.name for server in value]
+        if len(set(names)) != len(names):
+            raise ValueError("local MCP server names must be unique")
+        directories = [server.directory for server in value]
+        if len(set(directories)) != len(directories):
+            raise ValueError("local MCP server directories must be unique")
+        return value
 
     @field_validator("schema_version")
     @classmethod
@@ -266,6 +338,60 @@ def _check_skill_file(skill_dir: Path, recipe_root: Path, recipe_name: str) -> N
         raise RecipeError("SKILL.md front matter description must be a non-empty string")
     if name != recipe_name:
         raise RecipeError(f"SKILL.md front matter name must equal the recipe name {recipe_name!r}")
+
+
+def _validate_local_server(
+    server: _LocalMcpServerFile, recipe_root: Path
+) -> LocalMcpServer:
+    """Resolve one bundled MCP server and require a contained regular entrypoint."""
+    directory = recipe_root / server.directory
+    if directory.is_symlink():
+        raise RecipeError(
+            f"local MCP server directory must not be a symlink: {server.directory}"
+        )
+    try:
+        resolved_directory = _contained(
+            directory, recipe_root, "local MCP server directory"
+        )
+    except RecipeError as exc:
+        raise RecipeError(f"local MCP server directory is invalid: {exc}") from exc
+    if not resolved_directory.is_dir():
+        raise RecipeError(
+            f"local MCP server directory does not exist: {server.directory}"
+        )
+
+    entrypoint = resolved_directory / server.entrypoint
+    if entrypoint.is_symlink():
+        raise RecipeError(
+            f"local MCP server entrypoint must not be a symlink: {server.directory}/{server.entrypoint}"
+        )
+    try:
+        resolved_entrypoint = _contained(
+            entrypoint, resolved_directory, "local MCP server entrypoint"
+        )
+    except RecipeError as exc:
+        raise RecipeError(f"local MCP server entrypoint is invalid: {exc}") from exc
+    if not resolved_entrypoint.is_file():
+        raise RecipeError(
+            f"local MCP server entrypoint does not exist: {server.directory}/{server.entrypoint}"
+        )
+
+    for key in server.env:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise RecipeError(
+                f"local MCP server '{server.name}' env keys must be shell identifiers"
+            )
+
+    return LocalMcpServer(
+        name=server.name,
+        directory=server.directory.rstrip("/"),
+        entrypoint=server.entrypoint,
+        version=server.version,
+        license=server.license,
+        description=server.description,
+        env=dict(server.env),
+        health_check=dict(server.health_check),
+    )
 
 
 def _validate_bundle_id(bundle_id: str) -> str:
@@ -660,7 +786,7 @@ def _run_package_checker(package_dir: Path) -> None:
     except OSError as exc:
         raise PackageError(f"package checker could not run: {exc}") from exc
     if result.returncode != 0:
-        output = f"{result.stdout or ''}{result.stderr or ''}".strip()
+        output = _redact_error(f"{result.stdout or ''}{result.stderr or ''}".strip())
         raise PackageError(
             f"package checker failed with exit code {result.returncode}: {output[-4000:]}"
         )
@@ -740,6 +866,47 @@ def _url_credential_findings(text: str) -> list[str]:
     return findings
 
 
+def _redact_url_match(match: re.Match[str]) -> str:
+    """Redact one URL only when it carries userinfo or a secret-like query."""
+    value = match.group(0)
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if _has_literal_userinfo(parts.username, parts.password) or _has_secret_query_value(
+        parts.query
+    ):
+        return "[redacted url]"
+    return value
+
+
+def _redact_assignment_match(match: re.Match[str]) -> str:
+    """Replace the value group of one secret-like assignment."""
+    start = match.start(2) - match.start(0)
+    end = match.end(2) - match.start(0)
+    return f"{match.group(0)[:start]}[redacted]{match.group(0)[end:]}"
+
+
+def _redact_error(text: str) -> str:
+    """Mask credential shapes before an error is stored, logged, or returned.
+
+    Checker stdout/stderr is untrusted: a checker that prints a credential must
+    not put it in the database or the API response. The wording around the
+    credential is kept so the failure stays diagnosable.
+    """
+    redacted = PRIVATE_KEY_BLOCK.sub("[redacted private key]", text)
+    redacted = PRIVATE_KEY_HEADER.sub("[redacted private key header]", redacted)
+    for pattern, _ in KNOWN_TOKEN_PATTERNS:
+        redacted = pattern.sub("[redacted]", redacted)
+    redacted = AUTHORIZATION_BEARER.sub("[redacted authorization]", redacted)
+    redacted = SCAN_URL_PATTERN.sub(_redact_url_match, redacted)
+    for pattern in SECRET_ASSIGNMENT_PATTERNS:
+        redacted = pattern.sub(_redact_assignment_match, redacted)
+    for token in sorted(set(_high_entropy_tokens(redacted, 20)), key=len, reverse=True):
+        redacted = redacted.replace(token, "[redacted]")
+    return redacted
+
+
 def _scan_text(text: str) -> list[str]:
     findings: list[str] = _url_credential_findings(text)
     for pattern, description in KNOWN_TOKEN_PATTERNS:
@@ -795,15 +962,41 @@ def _scan_mcp_mappings(package_dir: Path) -> list[str]:
     return findings
 
 
+def _looks_like_text(data: bytes) -> bool:
+    """Heuristic for single-byte text encodings, without scanning real binaries."""
+    sample = data[:8192]
+    if not sample:
+        return True
+    printable = sum(
+        1
+        for byte in sample
+        if byte in (9, 10, 13) or 32 <= byte < 127 or byte >= 160
+    )
+    return printable / len(sample) >= 0.9
+
+
+def _read_scan_text(path: Path) -> str | None:
+    """Decode UTF-8, BOM-marked UTF-16/32, or single-byte text; skip binaries."""
+    data = path.read_bytes()
+    for encoding in ("utf-8-sig", "utf-32", "utf-16"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    if _looks_like_text(data):
+        return data.decode("latin-1")
+    return None
+
+
 def _scan_package(package_dir: Path) -> None:
     findings: set[str] = set()
     for path, relative in _iter_source_files(package_dir, "package tree"):
         try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
+            text = _read_scan_text(path)
         except OSError as exc:
             raise PackageError(f"package file {relative} is unreadable: {exc}") from exc
+        if text is None:
+            continue
         findings.update(f"{relative}: {reason}" for reason in _scan_text(text))
     findings.update(_scan_mcp_mappings(package_dir))
     if findings:
@@ -865,10 +1058,14 @@ def _write_zip(package_dir: Path, recipe_name: str, zip_path: Path) -> str:
 def _write_sidecar(exports_dir: Path, bundle_id: str, sha256: str) -> None:
     path = exports_dir / f"{bundle_id}.zip.sha256"
     temporary = path.with_name(f"{path.name}.tmp")
-    temporary.write_text(
-        f"{sha256}  {bundle_id}.zip\n", encoding="utf-8", newline="\n"
-    )
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(
+            f"{sha256}  {bundle_id}.zip\n", encoding="utf-8", newline="\n"
+        )
+        os.replace(temporary, path)
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 class SkillPackagesService:
@@ -882,15 +1079,23 @@ class SkillPackagesService:
         exports_dir: Path | None = None,
     ) -> None:
         settings = get_settings()
-        self.bundles_dir = bundles_dir if bundles_dir is not None else settings.bundles_dir
+        self.bundles_dir = (
+            bundles_dir if bundles_dir is not None else settings.bundles_dir
+        ).resolve()
         self.private_bundles_dir = (
             private_bundles_dir if private_bundles_dir is not None else settings.private_bundles_dir
-        )
-        self.knowledge_dir = knowledge_dir if knowledge_dir is not None else settings.knowledge_dir
+        ).resolve()
+        self.knowledge_dir = (
+            knowledge_dir if knowledge_dir is not None else settings.knowledge_dir
+        ).resolve()
         self.private_knowledge_dir = (
-            private_knowledge_dir if private_knowledge_dir is not None else settings.private_knowledge_dir
-        )
-        self.exports_dir = exports_dir if exports_dir is not None else settings.exports_dir
+            private_knowledge_dir
+            if private_knowledge_dir is not None
+            else settings.private_knowledge_dir
+        ).resolve()
+        self.exports_dir = (
+            exports_dir if exports_dir is not None else settings.exports_dir
+        ).resolve()
 
     def list_recipes(self) -> list[dict[str, Any]]:
         """Return one view per recipe directory, private overriding built-in.
@@ -933,6 +1138,7 @@ class SkillPackagesService:
                 "skill_name": name,
                 "target": {},
                 "mcp_servers": [],
+                "local_mcp_servers": [],
                 "knowledge": [],
                 "valid": False,
                 "error": str(exc) or f"invalid recipe {name!r}",
@@ -945,6 +1151,7 @@ class SkillPackagesService:
             "skill_name": recipe.name,
             "target": recipe.target,
             "mcp_servers": list(recipe.mcp_servers),
+            "local_mcp_servers": [server.name for server in recipe.local_mcp_servers],
             "knowledge": list(recipe.knowledge),
             "valid": True,
             "error": None,
@@ -980,6 +1187,15 @@ class SkillPackagesService:
         skill_dir = _contained(recipe_root / "skill", recipe_root, "skill directory")
         _check_skill_file(skill_dir, recipe_root, payload.name)
 
+        external_names = set(payload.mcp_servers)
+        local_servers: list[LocalMcpServer] = []
+        for local in payload.local_mcp_servers:
+            if local.name in external_names:
+                raise RecipeError(
+                    f"local MCP server '{local.name}' collides with an external MCP server"
+                )
+            local_servers.append(_validate_local_server(local, recipe_root))
+
         if payload.evals is not None:
             if Path(payload.evals).is_absolute():
                 raise RecipeError("evals must be a relative path inside the recipe directory")
@@ -995,6 +1211,7 @@ class SkillPackagesService:
             root=recipe_root,
             skill_source=skill_dir,
             mcp_servers=tuple(payload.mcp_servers),
+            local_mcp_servers=tuple(local_servers),
             knowledge=tuple(payload.knowledge),
             evals=payload.evals,
             target=payload.target,
@@ -1016,9 +1233,11 @@ class SkillPackagesService:
                 shutil.rmtree(tmp_root)
             package_dir.mkdir(parents=True)
             self._copy_skill(recipe, package_dir)
+            self._copy_local_mcp_servers(recipe, package_dir)
             knowledge_entries, max_sensitivity = self._copy_knowledge(recipe, package_dir)
             self._copy_evals(recipe, package_dir)
             mcp_entries = self._write_mcp_json(recipe, servers, package_dir)
+            self._write_integrations(recipe, package_dir)
             contracts = _read_contracts(package_dir)
             skill_sha256 = _tree_hash(
                 package_dir, exclude=frozenset({PROVENANCE_RELATIVE})
@@ -1044,6 +1263,7 @@ class SkillPackagesService:
             _run_package_checker(package_dir)
             _scan_package(package_dir)
             files = _package_files(package_dir, recipe.name)
+            local_names = {server.name for server in recipe.local_mcp_servers}
             manifest = {
                 "recipe": recipe.name,
                 "package": recipe.name,
@@ -1052,6 +1272,9 @@ class SkillPackagesService:
                 "skill_sha256": skill_sha256,
                 "knowledge": knowledge_entries,
                 "mcp_servers": mcp_entries,
+                "local_mcp_servers": [
+                    entry for entry in mcp_entries if entry["name"] in local_names
+                ],
                 "files": files,
                 "file_count": len(files),
                 "total_bytes": sum(entry["size"] for entry in files),
@@ -1059,7 +1282,13 @@ class SkillPackagesService:
             }
             zip_path = self.exports_dir / f"{bundle_id}.zip"
             sha256 = _write_zip(package_dir, recipe.name, zip_path)
-            _write_sidecar(self.exports_dir, bundle_id, sha256)
+            try:
+                _write_sidecar(self.exports_dir, bundle_id, sha256)
+            except Exception:
+                # The zip is not a recorded bundle without its sidecar.
+                with contextlib.suppress(OSError):
+                    zip_path.unlink(missing_ok=True)
+                raise
             return ExportBuild(zip_path=zip_path, sha256=sha256, manifest=manifest)
         except PackageError:
             raise
@@ -1099,12 +1328,19 @@ class SkillPackagesService:
                     path="",
                     sha256="",
                     manifest={},
-                    error=str(exc),
+                    error=_redact_error(str(exc)),
                     created_at=started_at,
                     finished_at=utcnow(),
                 )
             )
-            await session.commit()
+            try:
+                await session.commit()
+            except Exception:
+                # Recording the failure is best effort; the build error is the
+                # one the caller must see. A write failure also leaves the
+                # session unusable, so roll back before re-raising.
+                with contextlib.suppress(Exception):
+                    await session.rollback()
             raise
         row = ExportBundle(
             id=bundle_id,
@@ -1137,6 +1373,20 @@ class SkillPackagesService:
         _copy_tree(skill_source, package_dir, "skill source")
         if not (package_dir / "SKILL.md").is_file():
             raise PackageError("skill source is missing SKILL.md")
+
+    def _copy_local_mcp_servers(self, recipe: Recipe, package_dir: Path) -> None:
+        for server in sorted(recipe.local_mcp_servers, key=lambda item: item.name):
+            source = _resolve_inside(
+                recipe.root / server.directory,
+                recipe.root,
+                f"local MCP server '{server.name}'",
+            )
+            destination = package_dir / server.directory
+            if destination.exists():
+                raise PackageError(
+                    f"local MCP server '{server.name}' collides with packaged skill files"
+                )
+            _copy_tree(source, destination, f"local MCP server '{server.name}'")
 
     def _resolve_knowledge(self, name: str, recipe: Recipe) -> Path:
         _validate_knowledge_name(name)
@@ -1199,6 +1449,41 @@ class SkillPackagesService:
             raise PackageError("evals must contain at least one case")
         _copy_tree(source, package_dir / "references" / "examples", "evals directory")
 
+    def _write_integrations(self, recipe: Recipe, package_dir: Path) -> None:
+        """Write HTTP client snippets for bundled servers that expose a router."""
+        servers: list[dict[str, Any]] = []
+        for local in sorted(recipe.local_mcp_servers, key=lambda item: item.name):
+            source = package_dir / local.directory / local.entrypoint
+            try:
+                text = source.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "router = APIRouter(" not in text:
+                continue
+            servers.append(
+                {
+                    "name": local.name,
+                    "directory": local.directory,
+                    "entrypoint": local.entrypoint,
+                }
+            )
+        documents = integration_documents(servers)
+        if not documents:
+            return
+        targets = {
+            "workbuddy": "workbuddy.json",
+            "codex": "codex.toml",
+            "generic": "generic-http.json",
+            "readme": "README.md",
+        }
+        for document in documents:
+            filename = targets.get(document["client"])
+            if filename is None:
+                continue
+            path = package_dir / "integrations" / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(document["content"], encoding="utf-8")
+
     def _write_mcp_json(
         self, recipe: Recipe, servers: list[McpServer], package_dir: Path
     ) -> list[dict[str, Any]]:
@@ -1231,6 +1516,37 @@ class SkillPackagesService:
                         dict(health_check)
                         if isinstance(health_check, dict)
                         else health_check
+                    ),
+                }
+            )
+
+        license_name = recipe.skill_metadata.get("license") or "unknown"
+        for local in sorted(recipe.local_mcp_servers, key=lambda item: item.name):
+            if local.name in mcp_servers:
+                raise PackageError(
+                    f"local MCP server '{local.name}' collides with an external MCP server"
+                )
+            mcp_servers[local.name] = {
+                "type": "stdio",
+                "command": "python3",
+                "args": [f"{local.directory}/{local.entrypoint}"],
+                "env": dict(local.env),
+            }
+            entries.append(
+                {
+                    "name": local.name,
+                    "version": local.version or recipe.version,
+                    "source": f"harness:{recipe.name}/{local.directory}",
+                    "license": local.license or license_name,
+                    "source_type": "generated",
+                    "transport": "stdio",
+                    "path": local.directory,
+                    "description": local.description,
+                    "tools": _pipeline_tools(package_dir, local.name),
+                    "health_check": (
+                        dict(local.health_check)
+                        if local.health_check
+                        else {"type": "stdio"}
                     ),
                 }
             )

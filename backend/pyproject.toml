@@ -1,7 +1,7 @@
 [project]
 name = "aura"
 version = "0.1.0"
-description = "Aura - local single-user AI-native development center"
+description = "Aura - local single-user AI-native development center and harness builder"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
@@ -15,11 +15,12 @@ dependencies = [
     "alembic>=1.14",
     "psycopg[binary]>=3.2",
     "greenlet>=3.1",
-    "cliver-core==0.3.0a5",
+    "cliver-core>=0.3.0,<0.4",
 ]
 
 [dependency-groups]
 dev = [
+    "pillow>=11.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",

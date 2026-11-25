@@ -45,10 +45,11 @@ resolves `${inputs...}` and `${steps...}` references declared in
 called twice: first `convert_document_into_docling_document`, then
 `export_docling_document_to_markdown` on the returned document. For a plain
 text source, skip Docling and read the file. Pass the Markdown to
-`scripts/normalize_source.py` with `--source-name` and
-`--source-kind text|image|pdf`; it emits the `ocr-text` payload (full text,
-pipe tables, and source) in a step-result envelope. The script is a helper for
-`extract_text`, not a separate step.
+`scripts/normalize_source.py` with `--source-name`,
+`--source-kind text|image|pdf`, and the extraction step id as `--step`; it
+emits the `ocr-text` payload (full text, pipe tables, and source) in a
+step-result envelope. The script is a helper for `extract_text`, not a
+separate step.
 
 **extract_attributes and map_category.** These are agent steps. Read the
 step's declared input, follow its output contract, and return one step-result
@@ -67,7 +68,10 @@ Every step, including an agent step, emits exactly one JSON object matching
 assistant message is that object and nothing else: no prose, no Markdown
 fences, and no second envelope. Required envelope keys are `schema_version`,
 `skill`, `step`, `status`, `data`, `artifacts`, `evidence`, `warnings`, and
-`error`.
+`error`; `error` is null unless `status` is `failed`, where it carries a
+structured code and message. Step ids in `references/pipeline.json` use only
+letters, digits, `_`, and `-`, because expected files and outputs are named by
+step id.
 
 `data` is validated against the step's output contract. Every contract sets
 `additionalProperties: false`, so unknown fields are rejected. Every
@@ -94,7 +98,28 @@ step's `output.on_invalid` policy from `references/pipeline.json`:
 
 A step with `review_gate: true` needs human approval before the next step even
 when its output is schema-valid. Run `python scripts/check_package.py --root .`
-once before execution to confirm the package structure.
+once before execution to confirm the package structure, including the fixed
+interface of the packaged eval runner: a `product` input, one
+`document.extract_text` tool step with a `uri` input, and only the runner's
+mapped scripts with their exact input keys.
+
+Run the packaged golden cases with `python scripts/run_evals.py --root .`.
+Replay mode is offline and deterministic: it validates the package, replays
+the expected agent outputs and any recorded non-text extraction, executes the
+text extraction helper and every script step, validates every envelope against
+its contract, and compares the final record with
+`references/examples/<case>/expected.compose_record.json`. It also verifies
+that the final `product_id` matches `input.json` and that every evidence quote
+is an exact substring of the extracted text or a table row, contains its
+attribute's `raw` text, and cites the extraction's source name. The run is
+live when either command is supplied:
+`--agent-command <command>` delegates the agent and validator steps to a
+runtime that reads one JSON request from stdin and writes one step-result
+object to stdout; `--tool-command` does the same for image and PDF text
+extraction. Steps without a matching command are replayed. A non-text case
+without a tool command uses its recorded `expected.extract_text.json` and is
+skipped when the case has none. The runner never calls a model or an MCP
+server itself.
 
 ## Knowledge
 
@@ -133,7 +158,7 @@ reviewer decides; the harness never publishes the record.
 - `references/examples/` — this harness's golden cases and expected step outputs.
 - `references/integration.md` — enterprise wiring, harness contract, and exact script commands.
 - `references/provenance.json` — package, skill, MCP, knowledge, and contract provenance.
-- `scripts/` — deterministic helpers, the reference validator, and the package checker.
+- `scripts/` — deterministic helpers, the reference validator, the package checker, and the golden-case runner.
 - `assets/templates/product-record.template.json` — empty product-record skeleton.
 - `assets/size-matrices/amazon-apparel.json` — US size matrices for `SHIRT` and `DRESS`.
 - `mcp.json` — runtime MCP server configuration with `${ENV_VAR}` placeholders.
