@@ -1,0 +1,23 @@
+project: aura
+playbook:
+  source: https://github.com/cliver-project/cliver-playbook
+  revision: "0.3.1"
+mode: compose
+packages:
+  backend:
+    - cliver-playbook-app-basic
+    - cliver-playbook-app-user
+    - cliver-playbook-app-rag
+  frontend:
+    - cliver-playbook-app-basic
+    - cliver-playbook-app-user
+    - cliver-playbook-app-rag
+vendored: []
+decisions:
+  - "Profile rag: knowledge base with local BGE embedding/rerank over pgvector; no MCP playground, no governance flow."
+  - "Standard login replaces the no-auth rule: the rag package resolves callers through the user identity stack (ADR-0015); onboarding seeds the single owner account."
+  - "Replaced RAGFlow with the playbook rag package; configured bge-m3 embedder, bge-reranker-v2-m3 reranker, and pgvector-hybrid retriever through the settings seam."
+  - "Replaced the Claude Code subprocess with the cliver CLI (0.3.2) for coding-pipeline stages; accepted upstream gaps: no stream-json events, no usage/cost, no MCP servers, no budget flag."
+  - "System One via the local laya provider and CLIVER_SELECTOR for cliver agent runs."
+  - "cliver-core pinned to the 0.3 series with the [local] extra (>=0.3.1,<0.4); resolved to 0.3.2."
+  - "Vendored nothing: every required change went through a package seam."

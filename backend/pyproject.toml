@@ -15,7 +15,11 @@ dependencies = [
     "alembic>=1.14",
     "psycopg[binary]>=3.2",
     "greenlet>=3.1",
-    "cliver-core>=0.3.0,<0.4",
+    "cliver-core[local]>=0.3.1,<0.4",
+    "cliver==0.3.2",
+    "cliver-playbook-app-basic==0.3.1",
+    "cliver-playbook-app-user==0.3.1",
+    "cliver-playbook-app-rag==0.3.1",
 ]
 
 [dependency-groups]
