@@ -13,6 +13,7 @@ from aura.schemas import (
     GiteaIdentityRequest,
     GitIdentityRequest,
     OnboardingStatus,
+    OwnerAccountRequest,
     SshKeyRequest,
 )
 from aura.services import onboarding
@@ -72,6 +73,17 @@ async def set_git_identity(
 ) -> OnboardingStatus:
     try:
         return await onboarding.set_git_identity(session, payload)
+    except onboarding.OnboardingError as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/owner-account", response_model=OnboardingStatus)
+async def configure_owner_account(
+    payload: OwnerAccountRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> OnboardingStatus:
+    try:
+        return await onboarding.configure_owner_account(session, payload)
     except onboarding.OnboardingError as exc:
         raise _error(exc) from exc
 

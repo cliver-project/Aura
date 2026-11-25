@@ -13,7 +13,8 @@
     "runs": "Runs",
     "exports": "Harnesses",
     "database": "Database",
-    "settings": "Settings"
+    "settings": "Settings",
+    "adminSettings": "Admin settings"
   },
   "common": {
     "loading": "Loading...",
@@ -585,7 +586,17 @@
     "allDone": "Everything is configured. You can open Aura.",
     "finish": "Finish setup",
     "finishing": "Finishing...",
-    "completed": "Setup complete"
+    "completed": "Setup complete",
+    "stepOwner": "Owner account",
+    "stepOwnerDesc": "Set the password you will use to sign in to Aura.",
+    "ownerPassword": "Owner password",
+    "ownerPasswordHint": "At least 8 characters. The username is \"admin\".",
+    "ownerConfirm": "Confirm password",
+    "ownerMismatch": "The passwords do not match.",
+    "ownerSave": "Save owner account",
+    "ownerSaved": "Owner account saved",
+    "ownerConfigured": "Password saved",
+    "missingOwner": "Owner account"
   },
   "errors": {
     "generic": "Something went wrong.",

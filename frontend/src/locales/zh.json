@@ -13,7 +13,8 @@
     "runs": "运行记录",
     "exports": "Harness",
     "database": "数据库",
-    "settings": "设置"
+    "settings": "设置",
+    "adminSettings": "管理设置"
   },
   "common": {
     "loading": "加载中...",
@@ -585,7 +586,17 @@
     "allDone": "全部配置完成，可以打开 Aura。",
     "finish": "完成配置",
     "finishing": "完成中...",
-    "completed": "配置完成"
+    "completed": "配置完成",
+    "stepOwner": "所有者账号",
+    "stepOwnerDesc": "设置你登录 Aura 使用的密码。",
+    "ownerPassword": "所有者密码",
+    "ownerPasswordHint": "至少 8 个字符，用户名为 \"admin\"。",
+    "ownerConfirm": "确认密码",
+    "ownerMismatch": "两次输入的密码不一致。",
+    "ownerSave": "保存所有者账号",
+    "ownerSaved": "所有者账号已保存",
+    "ownerConfigured": "密码已保存",
+    "missingOwner": "所有者账号"
   },
   "errors": {
     "generic": "出错了。",

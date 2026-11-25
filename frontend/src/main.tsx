@@ -1,11 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { createI18n } from "cliver-playbook-app-basic";
+import { installAuthClient, userTranslations } from "cliver-playbook-app-user";
+
 import App from "@/App";
-import { createI18n } from "@/i18n/createI18n";
+import { projectTranslations } from "@/i18n";
 import "@/styles/index.css";
 
-createI18n();
+// Axios interceptors are global: install before the first request.
+// i18next must be initialised before the first component renders.
+installAuthClient();
+createI18n(userTranslations, projectTranslations);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -678,6 +678,11 @@ class OnboardingSshInfo(BaseModel):
     any_registered: bool = False
 
 
+class OnboardingOwnerInfo(BaseModel):
+    username: str = "admin"
+    configured: bool = False
+
+
 class OnboardingStatus(BaseModel):
     completed: bool
     os_user: str
@@ -685,7 +690,12 @@ class OnboardingStatus(BaseModel):
     gitea: OnboardingGiteaInfo
     git: OnboardingGitInfo
     ssh: OnboardingSshInfo
+    owner: OnboardingOwnerInfo = Field(default_factory=OnboardingOwnerInfo)
     missing: list[str] = Field(default_factory=list)
+
+
+class OwnerAccountRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
 
 
 class GiteaIdentityRequest(BaseModel):

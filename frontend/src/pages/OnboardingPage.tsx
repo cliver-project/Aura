@@ -12,9 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
+import { PasswordInput } from "@/components/ui/password-input";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/theme/ThemeToggle";
+
+import { LanguageSwitcher } from "cliver-playbook-app-basic/i18n/LanguageSwitcher.tsx";
+import { ThemeToggle } from "cliver-playbook-app-basic/theme/ThemeToggle.tsx";
 
 interface OnboardingPageProps {
   initialStatus: OnboardingStatus;
@@ -73,6 +75,8 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
       "",
   );
   const [applyGit, setApplyGit] = useState(true);
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [ownerConfirm, setOwnerConfirm] = useState("");
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -146,6 +150,20 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
     onError,
   });
 
+  const configureOwner = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post<OnboardingStatus>("/onboarding/owner-account", {
+          password: ownerPassword,
+        })
+      ).data,
+    onSuccess: async (next) => {
+      await applyStatus(next);
+      toast.success(t("onboarding.ownerSaved"));
+    },
+    onError,
+  });
+
   const complete = useMutation({
     mutationFn: async () => (await api.post<OnboardingStatus>("/onboarding/complete")).data,
     onSuccess: async (next) => {
@@ -159,7 +177,9 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
   const identityDone = !status.missing.includes("gitea_identity");
   const sshDone = !status.missing.includes("ssh_key");
   const gitDone = !status.missing.includes("git_identity");
+  const ownerDone = !status.missing.includes("owner_account");
   const allDone = status.missing.length === 0;
+  const ownerMismatch = ownerPassword !== ownerConfirm;
   const selectedKeyInfo = status.ssh.keys.find((key) => key.path === selectedKey);
 
   return (
@@ -365,6 +385,55 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
 
           <Step
             index={4}
+            title={t("onboarding.stepOwner")}
+            description={t("onboarding.stepOwnerDesc")}
+            done={ownerDone}
+          >
+            <div className="space-y-2">
+              <Label htmlFor="onboarding-owner-password">
+                {t("onboarding.ownerPassword")}
+              </Label>
+              <PasswordInput
+                id="onboarding-owner-password"
+                value={ownerPassword}
+                onChange={(event) => setOwnerPassword(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">{t("onboarding.ownerPasswordHint")}</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="onboarding-owner-confirm">
+                {t("onboarding.ownerConfirm")}
+              </Label>
+              <PasswordInput
+                id="onboarding-owner-confirm"
+                value={ownerConfirm}
+                onChange={(event) => setOwnerConfirm(event.target.value)}
+              />
+              {ownerMismatch ? (
+                <p className="text-xs text-destructive">{t("onboarding.ownerMismatch")}</p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => configureOwner.mutate()}
+                disabled={
+                  ownerPassword.length < 8 ||
+                  ownerMismatch ||
+                  configureOwner.isPending
+                }
+              >
+                {configureOwner.isPending
+                  ? t("onboarding.applying")
+                  : t("onboarding.ownerSave")}
+              </Button>
+              {status.owner.configured ? (
+                <Badge variant="success">{t("onboarding.ownerConfigured")}</Badge>
+              ) : null}
+            </div>
+          </Step>
+
+          <Step
+            index={5}
             title={t("onboarding.stepFinish")}
             description={t("onboarding.stepFinishDesc")}
             done={allDone && status.completed}
@@ -374,6 +443,7 @@ export function OnboardingPage({ initialStatus, onChanged }: OnboardingPageProps
                 ["gitea_identity", t("onboarding.missingGitea")],
                 ["ssh_key", t("onboarding.missingSsh")],
                 ["git_identity", t("onboarding.missingGit")],
+                ["owner_account", t("onboarding.missingOwner")],
               ].map(([key, label]) => (
                 <div key={key} className="flex items-center gap-2">
                   {status.missing.includes(key) ? (

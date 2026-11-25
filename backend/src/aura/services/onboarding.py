@@ -21,10 +21,12 @@ from aura.schemas import (
     GitIdentityRequest,
     OnboardingGiteaInfo,
     OnboardingGitInfo,
+    OnboardingOwnerInfo,
     OnboardingSshInfo,
     OnboardingSshKey,
     OnboardingStatus,
     OnboardingSuggested,
+    OwnerAccountRequest,
 )
 from aura.services.gitea import GiteaError
 from aura.services.languages import apply_gitea_language
@@ -32,6 +34,8 @@ from aura.services.projects import gitea_client
 from aura.services.settings_service import SettingsService
 
 ONBOARDING_KEY = "onboarding_completed"
+OWNER_ACCOUNT_KEY = "owner_account_configured"
+OWNER_USERNAME = "admin"
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,38}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PREFERRED_KEYS = ("id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub")
@@ -296,7 +300,8 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
 
     identity_ok = bool(gitea_info.exists and gitea_info.full_name.strip() and gitea_info.email.strip())
     git_ok = bool(git_name and git_email and matches_gitea)
-    inferred = identity_ok and ssh_info.any_registered and git_ok
+    owner_configured = await session.get(AppSetting, OWNER_ACCOUNT_KEY) is not None
+    inferred = identity_ok and ssh_info.any_registered and git_ok and owner_configured
 
     row = await session.get(AppSetting, ONBOARDING_KEY)
     if row is not None:
@@ -314,6 +319,8 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
         missing.append("ssh_key")
     if not git_ok:
         missing.append("git_identity")
+    if not owner_configured:
+        missing.append("owner_account")
 
     return OnboardingStatus(
         completed=completed,
@@ -322,6 +329,7 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
         gitea=gitea_info,
         git=git_info,
         ssh=ssh_info,
+        owner=OnboardingOwnerInfo(configured=owner_configured),
         missing=missing,
     )
 
@@ -445,6 +453,37 @@ async def set_git_identity(session: AsyncSession, request: GitIdentityRequest) -
     return await get_status(session)
 
 
+async def configure_owner_account(session: AsyncSession, request: OwnerAccountRequest) -> OnboardingStatus:
+    """Set the owner login password on the seeded admin account.
+
+    Only callable while onboarding is not completed: once the wizard is done
+    the account is managed through the login and change-password flows.
+    The seeded account is the playbook user package's initial admin.
+    """
+    row = await session.get(AppSetting, ONBOARDING_KEY)
+    if row is not None and bool(row.value):
+        raise OnboardingError("Onboarding is already completed.", 409)
+
+    from cliver_playbook.app.user.auth.passwords import ahash_password
+    from cliver_playbook.app.user.services import users as user_service
+
+    user = await user_service.get_user_by_username(session, OWNER_USERNAME)
+    if user is None:
+        raise OnboardingError(
+            "The owner account is missing. Apply database migrations first (`make migrate`).",
+            409,
+        )
+    password_hash = await ahash_password(request.password)
+    await user_service.set_password(session, user, password_hash)
+    marker = await session.get(AppSetting, OWNER_ACCOUNT_KEY)
+    if marker is None:
+        session.add(AppSetting(key=OWNER_ACCOUNT_KEY, value=True))
+    else:
+        marker.value = True
+    await session.commit()
+    return await get_status(session)
+
+
 async def complete_onboarding(session: AsyncSession) -> OnboardingStatus:
     status = await get_status(session)
     if status.missing:
@@ -465,5 +504,8 @@ async def reset_onboarding(session: AsyncSession) -> OnboardingStatus:
         session.add(AppSetting(key=ONBOARDING_KEY, value=False))
     else:
         row.value = False
+    owner_marker = await session.get(AppSetting, OWNER_ACCOUNT_KEY)
+    if owner_marker is not None:
+        owner_marker.value = False
     await session.commit()
     return await get_status(session)

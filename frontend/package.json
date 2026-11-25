@@ -14,6 +14,8 @@
     "@tanstack/react-query": "^5.90.0",
     "axios": "^1.7.0",
     "class-variance-authority": "^0.7.1",
+    "cliver-playbook-app-basic": "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-basic",
+    "cliver-playbook-app-user": "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-user",
     "clsx": "^2.1.1",
     "i18next": "^25.0.0",
     "i18next-browser-languagedetector": "^8.2.0",

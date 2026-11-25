@@ -1,29 +1,22 @@
-import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, useRoutes, type RouteObject } from "react-router-dom";
 import { Toaster } from "sonner";
 
 import { api } from "@/api/client";
 import type { OnboardingStatus } from "@/api/types";
-import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
-import { queryClient } from "@/lib/queryClient";
-import { AgentsPage } from "@/pages/AgentsPage";
-import { DashboardPage } from "@/pages/DashboardPage";
-import { ExportsPage } from "@/pages/ExportsPage";
-import { HarnessBuilderPage } from "@/pages/HarnessBuilderPage";
-import { HarnessDetailPage } from "@/pages/HarnessDetailPage";
-import { McpServersPage } from "@/pages/McpServersPage";
+import {
+  adminSettingsRoutes,
+  projectNavItems,
+  projectRoutes,
+  userRoutesWithoutSettings,
+} from "@/routes";
+
+import { ThemeProvider, basicRoutes, queryClient } from "cliver-playbook-app-basic";
+import { AuthAppLayout, AuthProvider, userStandaloneRoutes } from "cliver-playbook-app-user";
 import { OnboardingPage } from "@/pages/OnboardingPage";
-import { PipelinesPage } from "@/pages/PipelinesPage";
-import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
-import { ProjectsPage } from "@/pages/ProjectsPage";
-import { RequirementDetailPage } from "@/pages/RequirementDetailPage";
-import { RunsPage } from "@/pages/RunsPage";
-import { SettingsPage } from "@/pages/SettingsPage";
-import { SkillsPage } from "@/pages/SkillsPage";
-import { ThemeProvider } from "@/theme/ThemeProvider";
 
 function Centered({ children }: { children: ReactNode }) {
   return (
@@ -33,34 +26,22 @@ function Centered({ children }: { children: ReactNode }) {
   );
 }
 
+const routes: RouteObject[] = [
+  {
+    element: <AuthAppLayout extraNavItems={projectNavItems} />,
+    children: [...basicRoutes, ...userRoutesWithoutSettings, ...adminSettingsRoutes, ...projectRoutes],
+  },
+  ...userStandaloneRoutes,
+  { path: "*", element: <Navigate to="/" replace /> },
+];
+
 function AppRoutes() {
-  return (
-    <Routes>
-      <Route element={<AppLayout />}>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-        <Route path="/requirements/:requirementId" element={<RequirementDetailPage />} />
-        <Route path="/agents" element={<AgentsPage />} />
-        <Route path="/skills" element={<SkillsPage />} />
-        <Route path="/pipelines" element={<PipelinesPage />} />
-        <Route path="/harness" element={<ExportsPage />} />
-        <Route path="/harness/new" element={<HarnessBuilderPage />} />
-        <Route path="/harness/:name" element={<HarnessDetailPage />} />
-        <Route path="/harness/:name/edit" element={<HarnessBuilderPage />} />
-        <Route path="/exports" element={<Navigate to="/harness" replace />} />
-        <Route path="/mcp" element={<McpServersPage />} />
-        <Route path="/runs" element={<RunsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
+  return useRoutes(routes);
 }
 
 function Gate() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
+  const queryClientInstance = useQueryClient();
   const onboarding = useQuery({
     queryKey: ["onboarding"],
     queryFn: async () => (await api.get<OnboardingStatus>("/onboarding/status")).data,
@@ -91,7 +72,7 @@ function Gate() {
         initialStatus={onboarding.data}
         onChanged={async () => {
           await onboarding.refetch();
-          await queryClient.invalidateQueries();
+          await queryClientInstance.invalidateQueries();
         }}
       />
     );
@@ -105,8 +86,10 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <BrowserRouter>
-          <Gate />
-          <Toaster richColors position="bottom-right" />
+          <AuthProvider>
+            <Gate />
+            <Toaster richColors position="bottom-right" />
+          </AuthProvider>
         </BrowserRouter>
       </ThemeProvider>
     </QueryClientProvider>

@@ -1,0 +1,13 @@
+packages: []
+
+# Git dependencies are "exotic"; pnpm blocks them in subdependencies by
+# default. The overrides are required even for packages this project does not
+# import directly, because a sibling pins a version that exists only as a git
+# tag, not in a registry. All four packages are listed so an unselected
+# sibling's pin never reaches a registry.
+blockExoticSubdeps: false
+overrides:
+  cliver-playbook-app-basic: "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-basic"
+  cliver-playbook-app-user: "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-user"
+  cliver-playbook-app-rag: "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-rag"
+  cliver-playbook-app-mcp: "github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-mcp"

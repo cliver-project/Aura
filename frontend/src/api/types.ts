@@ -514,6 +514,11 @@ export interface OnboardingSshInfo {
   any_registered: boolean;
 }
 
+export interface OnboardingOwnerInfo {
+  username: string;
+  configured: boolean;
+}
+
 export interface OnboardingStatus {
   completed: boolean;
   os_user: string;
@@ -521,5 +526,6 @@ export interface OnboardingStatus {
   gitea: OnboardingGiteaInfo;
   git: OnboardingGitInfo;
   ssh: OnboardingSshInfo;
+  owner: OnboardingOwnerInfo;
   missing: string[];
 }
