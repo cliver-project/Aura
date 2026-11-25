@@ -18,12 +18,39 @@ import argparse
 import sys
 
 from alembic.script import ScriptDirectory
+from cliver_playbook.app.basic.alembic import run_migrations_online as run_basic_chain
+from cliver_playbook.app.rag.alembic import run_migrations_online as run_rag_chain
+from cliver_playbook.app.user.alembic import run_migrations_online as run_user_chain
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aura import alembic as migrations
 from aura.config import get_settings
+
+# The playbook packages own their own migration chains (each with its own
+# version table). They run in dependency order before Aura's chain.
+PLAYBOOK_CHAINS = (
+    ("cliver-playbook-app-basic", run_basic_chain),
+    ("cliver-playbook-app-user", run_user_chain),
+    ("cliver-playbook-app-rag", run_rag_chain),
+)
+
+
+def _sync_url(database_url: str | None) -> str:
+    """Return the psycopg DSN the playbook chain runners expect."""
+    url = make_url(database_url or get_settings().database_url)
+    if url.get_backend_name() != "postgresql":
+        return url.render_as_string(hide_password=False)
+    return url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
+
+
+def run_playbook_chains(database_url: str | None = None) -> None:
+    """Upgrade every playbook chain to head, in dependency order."""
+    sync_url = _sync_url(database_url)
+    for name, run in PLAYBOOK_CHAINS:
+        print(f"[aura] playbook chain: {name}", file=sys.stderr)
+        run(sync_url)
 
 
 async def ensure_current_revision(session: AsyncSession) -> None:
@@ -85,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[aura] database: {_target(database_url)}", file=sys.stderr)
 
     if args.command == "upgrade":
+        if not args.sql:
+            run_playbook_chains(database_url)
         migrations.upgrade(args.revision, database_url, sql=args.sql)
     elif args.command == "downgrade":
         migrations.downgrade(args.revision, database_url, sql=args.sql)

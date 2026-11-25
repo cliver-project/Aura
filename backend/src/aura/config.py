@@ -1,5 +1,12 @@
 """Application settings.
 
+Aura composes the cliver-playbook ``rag`` profile: this Settings subclasses
+the rag package's Settings (user -> basic underneath), so the playbook
+identity and RAG blocks are configured through the same instance the process
+runtime binds. Aura's own fields keep the ``AURA_`` environment prefix and
+the repository-root ``.env``; playbook fields accept the same prefix with
+``__`` nesting (e.g. ``AURA_RAG__CHUNKER``).
+
 Precedence is environment > .env > database overrides > defaults. The database
 layer is applied by SettingsService; this module owns the environment-backed
 baseline every other layer is merged over.
@@ -9,10 +16,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from cliver_playbook.app.rag.settings import Settings as PlaybookSettings
 from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -84,7 +93,7 @@ def default_ragflow_url() -> str:
     return f"http://127.0.0.1:{9380 + get_settings().port_offset}"
 
 
-class Settings(BaseSettings):
+class Settings(PlaybookSettings):
     model_config = SettingsConfigDict(
         env_prefix="AURA_",
         env_file=str(REPO_ROOT / ".env"),
@@ -93,7 +102,16 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
+    def __init__(self, **values: Any) -> None:
+        # Pin the .env layer to the repository root so the location does not
+        # depend on the working directory the process happened to start in.
+        values.setdefault("_env_file", str(REPO_ROOT / ".env"))
+        super().__init__(**values)
+
     app_name: str = "Aura"
+    # Aura authenticates its single owner through the user package's login;
+    # the OAuth 2.1 client surface stays off.
+    oauth21_enabled: bool = False
     port_offset: int = Field(default=100, ge=0, le=40000)
     database_url: str = "postgresql+asyncpg://aura:aura@127.0.0.1:5433/aura"
 
