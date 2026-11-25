@@ -15,6 +15,7 @@ import {
 } from "@/routes";
 
 import { ThemeProvider, basicRoutes, queryClient } from "cliver-playbook-app-basic";
+import { ragNavItems, ragRoutes, ragStandaloneRoutes } from "cliver-playbook-app-rag";
 import { AuthAppLayout, AuthProvider, userStandaloneRoutes } from "cliver-playbook-app-user";
 import { OnboardingPage } from "@/pages/OnboardingPage";
 
@@ -28,10 +29,17 @@ function Centered({ children }: { children: ReactNode }) {
 
 const routes: RouteObject[] = [
   {
-    element: <AuthAppLayout extraNavItems={projectNavItems} />,
-    children: [...basicRoutes, ...userRoutesWithoutSettings, ...adminSettingsRoutes, ...projectRoutes],
+    element: <AuthAppLayout extraNavItems={[...ragNavItems, ...projectNavItems]} />,
+    children: [
+      ...basicRoutes,
+      ...userRoutesWithoutSettings,
+      ...adminSettingsRoutes,
+      ...ragRoutes,
+      ...projectRoutes,
+    ],
   },
   ...userStandaloneRoutes,
+  ...ragStandaloneRoutes,
   { path: "*", element: <Navigate to="/" replace /> },
 ];
 

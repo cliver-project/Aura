@@ -9,13 +9,49 @@ from aura.main import create_app
 def test_settings_subclasses_the_playbook_rag_stack() -> None:
     settings = Settings(_env_file=None)
     assert settings.app_name == "Aura"
-    # The rag block arrives through inheritance from the playbook package.
+    # Aura overrides the offline-safe defaults with the local BGE stages.
     assert settings.rag.chunker == "recursive"
-    assert settings.rag.embedder == "stub"
+    assert settings.rag.embedder == "bge-m3"
+    assert settings.rag.reranker == "bge-reranker-v2-m3"
+    assert settings.rag.retriever == "pgvector-hybrid"
+    assert settings.rag.llm == "cliver-core"
     # Aura's own defaults keep winning over the playbook defaults.
     assert settings.database_url == "postgresql+asyncpg://aura:aura@127.0.0.1:5533/aura"
     # The OAuth 2.1 agent-client surface stays off; login is enough.
     assert settings.oauth21_enabled is False
+
+
+def test_cliver_settings_mirror_into_the_rag_chat_binding() -> None:
+    settings = Settings(
+        _env_file=None,
+        cliver_model="test-model",
+        cliver_base_url="https://api.example.test",
+        cliver_api_key="test-key",
+        cliver_protocol="openai",
+    )
+    binding = settings.rag.cliver_llm
+    assert binding.model == "test-model"
+    assert binding.base_url == "https://api.example.test"
+    assert binding.api_key == "test-key"
+    assert binding.protocol == "openai"
+
+
+def test_rag_binding_fields_win_over_the_mirror() -> None:
+    settings = Settings(
+        _env_file=None,
+        cliver_model="chat-model",
+        rag={
+            "cliver_llm": {
+                "model": "rag-model",
+                "base_url": "https://rag.example.test",
+                "api_key": "rag-key",
+            }
+        },
+    )
+    binding = settings.rag.cliver_llm
+    assert binding.model == "rag-model"
+    assert binding.base_url == "https://rag.example.test"
+    assert binding.api_key == "rag-key"
 
 
 def test_sync_db_urls_agree_with_the_playbook_derivation() -> None:

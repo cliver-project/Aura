@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from cliver_playbook.app.rag.settings import RagSettings
 from cliver_playbook.app.rag.settings import Settings as PlaybookSettings
 from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -104,6 +105,20 @@ class Settings(PlaybookSettings):
     # Aura authenticates its single owner through the user package's login;
     # the OAuth 2.1 client surface stays off.
     oauth21_enabled: bool = False
+
+    # The knowledge base runs the local stages: BGE-M3 embeddings and the
+    # BGE cross-encoder reranker load in-process through cliver-core's local
+    # provider; retrieval is pgvector hybrid search. Chat generation goes
+    # through the cliver-core binding mirrored from Aura's cliver_* fields.
+    rag: RagSettings = Field(
+        default_factory=lambda: RagSettings(
+            chunker="recursive",
+            embedder="bge-m3",
+            retriever="pgvector-hybrid",
+            reranker="bge-reranker-v2-m3",
+            llm="cliver-core",
+        )
+    )
     port_offset: int = Field(default=100, ge=0, le=40000)
     database_url: str = "postgresql+asyncpg://aura:aura@127.0.0.1:5433/aura"
 
@@ -160,6 +175,33 @@ class Settings(PlaybookSettings):
 
     # Empty means derive from frontend_port; an explicit list is respected.
     cors_origins: list[str] = []
+
+    @model_validator(mode="after")
+    def _mirror_cliver_binding_into_rag(self) -> Settings:
+        """Point the RAG chat binding at Aura's cliver_* provider settings.
+
+        The owner configures one provider (model, endpoint, key, protocol)
+        and both the skill-pipeline binding and the RAG chat LLM use it.
+        Explicit rag.cliver_llm fields always win, so the admin settings
+        section can still diverge the RAG binding at runtime.
+        """
+        binding = self.rag.cliver_llm
+        if not binding.model:
+            binding.model = self.cliver_model
+        if not binding.base_url:
+            binding.base_url = self.cliver_base_url
+        if not binding.api_key:
+            binding.api_key = self.cliver_api_key
+        if binding.provider_name is None:
+            provider = self.cliver_provider.strip().lower()
+            # "auto" and "custom" resolve through the base_url in Aura's
+            # llm_binding service; a named preset is a brand the playbook
+            # binding understands directly.
+            if provider not in ("", "auto", "custom"):
+                binding.provider_name = provider
+        if self.cliver_protocol in ("openai", "anthropic"):
+            binding.protocol = self.cliver_protocol
+        return self
 
     @model_validator(mode="after")
     def _apply_port_offset(self) -> Settings:

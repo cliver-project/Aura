@@ -10,3 +10,4 @@
 @import "cliver-playbook-app-basic/styles/index.css";
 @source "../";
 @source "../../node_modules/cliver-playbook-app-user/src";
+@source "../../node_modules/cliver-playbook-app-rag/src";

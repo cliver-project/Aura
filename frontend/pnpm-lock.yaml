@@ -26,6 +26,9 @@ importers:
       cliver-playbook-app-basic:
         specifier: github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-basic
         version: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-basic(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      cliver-playbook-app-rag:
+        specifier: github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-rag
+        version: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-rag(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       cliver-playbook-app-user:
         specifier: github:cliver-project/cliver-playbook#0.3.1&path:/packages/frontend/cliver-playbook-app-user
         version: git+ssh://git@github.com/cliver-project/cliver-playbook.git#50d918d3e877056147f6f3508f456da59bbcebed&path:/packages/frontend/cliver-playbook-app-user(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
@@ -889,8 +892,22 @@ packages:
       react: ^19.2.0
       react-dom: ^19.2.0
 
+  cliver-playbook-app-rag@https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-rag:
+    resolution: {gitHosted: true, integrity: sha512-Ct9yrGB7K8K0x1I5Pq8xzI2w3qADtsdxRhm257pnwtk9trhreGygjZUqEO0W/SgA9g8GssbUy6StxT/8uGbwzQ==, path: /packages/frontend/cliver-playbook-app-rag, tarball: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed}
+    version: 0.3.1
+    peerDependencies:
+      react: ^19.2.0
+      react-dom: ^19.2.0
+
   cliver-playbook-app-user@git+ssh://git@github.com/cliver-project/cliver-playbook.git#50d918d3e877056147f6f3508f456da59bbcebed&path:/packages/frontend/cliver-playbook-app-user:
     resolution: {commit: 50d918d3e877056147f6f3508f456da59bbcebed, path: /packages/frontend/cliver-playbook-app-user, repo: git@github.com:cliver-project/cliver-playbook.git, type: git}
+    version: 0.3.1
+    peerDependencies:
+      react: ^19.2.0
+      react-dom: ^19.2.0
+
+  cliver-playbook-app-user@https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-user:
+    resolution: {gitHosted: true, integrity: sha512-Ct9yrGB7K8K0x1I5Pq8xzI2w3qADtsdxRhm257pnwtk9trhreGygjZUqEO0W/SgA9g8GssbUy6StxT/8uGbwzQ==, path: /packages/frontend/cliver-playbook-app-user, tarball: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed}
     version: 0.3.1
     peerDependencies:
       react: ^19.2.0
@@ -2359,7 +2376,47 @@ snapshots:
       - supports-color
       - typescript
 
+  cliver-playbook-app-rag@https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-rag(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3):
+    dependencies:
+      '@tanstack/react-query': 5.104.4(@types/react@19.3.0)(react@19.3.1)
+      axios: 1.20.0
+      cliver-playbook-app-basic: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-basic(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      cliver-playbook-app-user: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-user(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      lucide-react: 0.550.0(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-i18next: 16.6.6(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      react-router-dom: 7.18.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      sonner: 2.0.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+      - debug
+      - i18next
+      - react-native
+      - supports-color
+      - typescript
+
   cliver-playbook-app-user@git+ssh://git@github.com/cliver-project/cliver-playbook.git#50d918d3e877056147f6f3508f456da59bbcebed&path:/packages/frontend/cliver-playbook-app-user(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3):
+    dependencies:
+      '@tanstack/react-query': 5.104.4(@types/react@19.3.0)(react@19.3.1)
+      axios: 1.20.0
+      cliver-playbook-app-basic: https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-basic(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-i18next: 16.6.6(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      react-router-dom: 7.18.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      sonner: 2.0.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+      - debug
+      - i18next
+      - react-native
+      - supports-color
+      - typescript
+
+  cliver-playbook-app-user@https://codeload.github.com/cliver-project/cliver-playbook/tar.gz/50d918d3e877056147f6f3508f456da59bbcebed#path:/packages/frontend/cliver-playbook-app-user(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(i18next@25.10.10(typescript@6.0.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3):
     dependencies:
       '@tanstack/react-query': 5.104.4(@types/react@19.3.0)(react@19.3.1)
       axios: 1.20.0
