@@ -54,10 +54,12 @@ frontend, composed on the cliver-playbook `rag` profile (basic + user + rag).
   convention), `session.py` (async engine, session factory, request
   dependency), `testing.py` (create/drop helpers for tests only).
 - `backend/src/aura/alembic/` — Alembic environment and Aura's migration
-  chain (`versions/0001_initial.py` .. `versions/0006_remove_ragflow.py`).
+  chain (`versions/0001_initial.py` .. `versions/0007_rename_aura_settings.py`).
   `backend/alembic.ini` is for authoring; `backend/src/aura/migrate.py` is the
-  programmatic CLI. `upgrade head` runs the playbook chains first (basic ->
-  user -> rag, each with its own version table), then Aura's chain.
+  programmatic CLI. `upgrade head` runs Aura's chain FIRST (0007 renames
+  Aura's legacy `app_settings` out of the way before the basic package creates
+  its own), then the playbook chains (basic -> user -> rag, each with its own
+  version table). The chains share no foreign keys; keep Aura first.
 - `backend/src/aura/services/onboarding.py`, `backend/src/aura/api/onboarding.py`
   — first-run setup: OS defaults, the owner login password (`/owner-account`),
   Gitea account, SSH key, Git config, and the dashboard gate.
