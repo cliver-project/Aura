@@ -436,7 +436,7 @@ async def test_agent_run_cancel_dispatches_to_skill_parent(
         return {}
 
     monkeypatch.setattr(runs_api.skill_engine, "cancel", fake_skill_cancel)
-    monkeypatch.setattr(runs_api.ClaudeRunner, "cancel", staticmethod(fake_runner_cancel))
+    monkeypatch.setattr(runs_api.CliverRunner, "cancel", staticmethod(fake_runner_cancel))
     monkeypatch.setattr(runs_api, "_to_out", fake_to_out)
     monkeypatch.setattr(runs_api.SettingsService, "effective_raw", fake_runtime)
 
@@ -471,7 +471,7 @@ async def test_agent_run_cancel_falls_back_to_runner(
         return {}
 
     monkeypatch.setattr(runs_api.skill_engine, "cancel", fake_skill_cancel)
-    monkeypatch.setattr(runs_api.ClaudeRunner, "cancel", staticmethod(fake_runner_cancel))
+    monkeypatch.setattr(runs_api.CliverRunner, "cancel", staticmethod(fake_runner_cancel))
     monkeypatch.setattr(runs_api, "_to_out", fake_to_out)
     monkeypatch.setattr(runs_api.SettingsService, "effective_raw", fake_runtime)
 

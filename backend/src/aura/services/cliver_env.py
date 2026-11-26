@@ -1,8 +1,9 @@
-"""Claude Code provider environment values.
+"""cliver CLI environment values.
 
-Global provider settings live in ``app_settings``; each agent may override
-individual environment variables. The merged mapping is passed to the Claude
-Code subprocess on top of the inherited process environment.
+The cliver CLI reads its model endpoint from ``CLIVER_*`` environment
+variables. Global provider settings live in ``app_settings``; each agent may
+override individual variables. The merged mapping is passed to the cliver
+subprocess on top of a sanitized inherited environment.
 """
 
 from __future__ import annotations
@@ -12,19 +13,16 @@ from typing import Any
 
 MASK = "********"
 
+# Aura settings key -> cliver CLI environment variable. The provider value is
+# normalized separately: "auto"/"custom" resolve through the base URL, so only
+# a named brand preset is exported as CLIVER_PROVIDER.
 PROVIDER_ENV_MAP: dict[str, str] = {
-    "anthropic_base_url": "ANTHROPIC_BASE_URL",
-    "anthropic_auth_token": "ANTHROPIC_AUTH_TOKEN",
-    "anthropic_model": "ANTHROPIC_MODEL",
-    "anthropic_default_opus_model": "ANTHROPIC_DEFAULT_OPUS_MODEL",
-    "anthropic_default_sonnet_model": "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    "anthropic_default_haiku_model": "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-    "claude_code_subagent_model": "CLAUDE_CODE_SUBAGENT_MODEL",
-    "claude_code_effort_level": "CLAUDE_CODE_EFFORT_LEVEL",
-    "claude_code_auto_compact_window": "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+    "cliver_model": "CLIVER_MODEL",
+    "cliver_base_url": "CLIVER_BASE_URL",
+    "cliver_api_key": "CLIVER_API_KEY",
+    "cliver_protocol": "CLIVER_PROTOCOL",
 }
 SECRET_ENV_MARKERS = ("TOKEN", "SECRET", "PASSWORD", "KEY")
-DISABLE_WINDOW_ENFORCEMENT = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
 
 
 def is_secret_env_key(key: str) -> bool:
@@ -32,7 +30,7 @@ def is_secret_env_key(key: str) -> bool:
     return any(marker in upper for marker in SECRET_ENV_MARKERS)
 
 
-def build_claude_env(
+def build_cliver_env(
     runtime: Mapping[str, Any],
     overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
@@ -47,8 +45,9 @@ def build_claude_env(
         if value is not None and str(value).strip():
             env[env_key] = str(value)
 
-    if runtime.get("claude_code_disable_unknown_model_window_enforcement"):
-        env[DISABLE_WINDOW_ENFORCEMENT] = "1"
+    provider = str(runtime.get("cliver_provider") or "").strip().lower()
+    if provider and provider not in ("auto", "custom"):
+        env["CLIVER_PROVIDER"] = provider
 
     for key, value in (overrides or {}).items():
         if value is None or str(value) == "":

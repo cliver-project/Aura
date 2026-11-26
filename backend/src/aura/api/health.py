@@ -43,15 +43,15 @@ async def _check_gitea() -> ServiceStatus:
         )
 
 
-def _check_claude() -> ServiceStatus:
+def _check_cliver() -> ServiceStatus:
     settings = get_settings()
-    path = shutil.which(settings.claude_bin)
+    path = shutil.which(settings.cliver_bin)
     if path:
-        return ServiceStatus(name="claude", status="ok", detail=path)
+        return ServiceStatus(name="cliver", status="ok", detail=path)
     return ServiceStatus(
-        name="claude",
+        name="cliver",
         status="error",
-        detail=f"'{settings.claude_bin}' not found on PATH",
+        detail=f"'{settings.cliver_bin}' not found on PATH",
     )
 
 
@@ -60,7 +60,7 @@ async def health(session: Annotated[AsyncSession, Depends(get_session)]) -> Heal
     services = [
         await _check_database(session),
         await _check_gitea(),
-        _check_claude(),
+        _check_cliver(),
     ]
     overall = "ok" if all(service.status in {"ok", "off"} for service in services) else "degraded"
     return HealthOut(status=overall, services=services)

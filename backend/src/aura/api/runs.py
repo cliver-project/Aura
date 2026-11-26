@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aura.db import get_session
 from aura.models import AgentEvent, AgentRun, PipelineRun, StageRun
 from aura.schemas import AgentEventOut, AgentRunOut
-from aura.services.claude_runner import ClaudeRunner
+from aura.services.cliver_runner import CliverRunner
 from aura.services.pricing import agent_cost, prices_from_runtime, total_tokens
 from aura.services.settings_service import SettingsService
 from aura.services.skill_pipelines import skill_engine
@@ -93,6 +93,6 @@ async def cancel(
     if parent is not None and parent.kind == "skill":
         await skill_engine.cancel(session, parent.id)
     else:
-        ClaudeRunner.cancel(run_id)
+        CliverRunner.cancel(run_id)
     runtime = await SettingsService.effective_raw(session)
     return _to_out(run, prices_from_runtime(runtime))

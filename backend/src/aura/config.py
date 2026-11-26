@@ -140,10 +140,8 @@ class Settings(PlaybookSettings):
     private_knowledge_dir: Path = Field(default=REPO_ROOT / "var" / "knowledge")
     exports_dir: Path = Field(default=REPO_ROOT / "var" / "exports")
 
-    claude_bin: str = "claude"
+    cliver_bin: str = "cliver"
     default_model: str = ""
-    permission_mode: str = "bypassPermissions"
-    max_budget_usd: float = 10.0
     max_concurrent_runs: int = 3
     agent_timeout_seconds: int = 3600
     # None means derive from AURA_PORT_OFFSET; an explicit value wins.
@@ -160,13 +158,6 @@ class Settings(PlaybookSettings):
     anthropic_base_url: str = ""
     anthropic_auth_token: str = ""
     anthropic_model: str = ""
-    anthropic_default_opus_model: str = ""
-    anthropic_default_sonnet_model: str = ""
-    anthropic_default_haiku_model: str = ""
-    claude_code_subagent_model: str = ""
-    claude_code_effort_level: str = ""
-    claude_code_auto_compact_window: str = ""
-    claude_code_disable_unknown_model_window_enforcement: bool = False
     model_prices: dict[str, dict[str, float]] = {}
 
     default_locale: str = "en"

@@ -27,11 +27,10 @@ from aura.models import (
     utcnow,
 )
 from aura.prompts.stages import StageContext, build_stage_prompt
-from aura.services.claude_env import build_claude_env
-from aura.services.claude_runner import ClaudeRunner
+from aura.services.cliver_env import build_cliver_env
+from aura.services.cliver_runner import CliverRunner
 from aura.services.git_workspace import GitError, GitWorkspace
 from aura.services.gitea import GiteaError
-from aura.services.mcp_service import McpService, remove_runtime_config
 from aura.services.projects import gitea_client
 from aura.services.requirements import add_requirement_version
 from aura.services.run_events import RunEventRecorder, is_noise
@@ -251,7 +250,7 @@ class PipelineEngine:
                 .all()
             )
         for run_id in run_ids:
-            ClaudeRunner.cancel(run_id)
+            CliverRunner.cancel(run_id)
         task = PIPELINE_TASKS.get(pipeline_run_id)
         if task is not None and not task.done():
             task.cancel()
@@ -571,7 +570,6 @@ class PipelineEngine:
             await session.commit()
 
         workspace: Path | None = None
-        mcp_path: Path | None = None
         try:
             try:
                 workspace = await self.git.prepare(clone_url, branch, run_id, token=token, username=username)
@@ -584,21 +582,14 @@ class PipelineEngine:
                 await self.git.create_branch(workspace, branch)
 
             self.skills.materialize(list(profile.skill_names or []), workspace)
-            mcp_path, mcp_warnings = await McpService.prepare(
-                list(profile.mcp_server_ids or []), runtime, run_id
-            )
-            for warning in mcp_warnings:
-                logger.warning(warning)
 
-            runner = ClaudeRunner(claude_bin=str(runtime.get("claude_bin") or "") or None)
-            runner.permission_mode = str(runtime.get("permission_mode") or runner.permission_mode)
-            runner.max_budget_usd = float(runtime.get("max_budget_usd") or runner.max_budget_usd)
+            # cliver discovers project skills under .claude/skills and mounts
+            # no MCP servers; the MCP registry stays owned by skill pipelines.
+            runner = CliverRunner(cliver_bin=str(runtime.get("cliver_bin") or "") or None)
             command = runner.build_command(
                 prompt,
                 system_prompt=system_prompt,
                 model=str(profile.model or runtime.get("default_model") or ""),
-                mcp_config_path=str(mcp_path) if mcp_path else None,
-                allowed_tools=list(profile.allowed_tools or []),
             )
 
             log_path = Path(agent_run.log_path or "")
@@ -628,9 +619,7 @@ class PipelineEngine:
                     prompt=prompt,
                     system_prompt=system_prompt,
                     model=str(profile.model or runtime.get("default_model") or ""),
-                    mcp_config_path=str(mcp_path) if mcp_path else None,
-                    allowed_tools=list(profile.allowed_tools or []),
-                    env=build_claude_env(runtime, profile.env or {}),
+                    env=build_cliver_env(runtime, profile.env or {}),
                     on_event=on_event,
                     timeout=float(runtime.get("agent_timeout_seconds") or settings.agent_timeout_seconds),
                 )
@@ -642,7 +631,7 @@ class PipelineEngine:
                     files[relative] = target.read_text(encoding="utf-8")
 
             success = result.exit_code == 0 and not result.is_error
-            error = "" if success else (result.stderr or result.result_text or "Claude Code failed")
+            error = "" if success else (result.stderr or result.result_text or "cliver failed")
             async with SessionLocal() as session:
                 stored = await session.get(AgentRun, run_id)
                 if stored is not None:
@@ -672,8 +661,6 @@ class PipelineEngine:
                     stored.finished_at = utcnow()
                     await session.commit()
             return AgentOutcome(run_id=run_id, success=False, error=str(exc)[:2000], workspace=workspace)
-        finally:
-            remove_runtime_config(mcp_path)
 
     # --- stage finishers ----------------------------------------------------
 

@@ -32,8 +32,8 @@ async def test_health_reports_services(app, monkeypatch) -> None:
     monkeypatch.setattr(health_module, "_check_gitea", fake_gitea)
     monkeypatch.setattr(
         health_module,
-        "_check_claude",
-        lambda: ServiceStatus(name="claude", status="ok", detail="/usr/bin/claude"),
+        "_check_cliver",
+        lambda: ServiceStatus(name="cliver", status="ok", detail="/usr/bin/cliver"),
     )
 
     transport = httpx.ASGITransport(app=app)
@@ -46,5 +46,5 @@ async def test_health_reports_services(app, monkeypatch) -> None:
     assert {item["name"] for item in payload["services"]} == {
         "database",
         "gitea",
-        "claude",
+        "cliver",
     }

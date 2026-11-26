@@ -83,7 +83,7 @@ def build_mcp_config(
     servers: list[McpServer],
     runtime: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Build a Claude Code MCP config from database rows.
+    """Build an MCP client config from database rows.
 
     Values are resolved from runtime settings at run time. A server with an
     unresolved placeholder or missing required URL is skipped with a warning;
@@ -189,5 +189,5 @@ class McpService:
                 )
         config, warnings = build_mcp_config(servers, runtime)
         # Always write a config, even when empty: --strict-mcp-config then
-        # prevents Claude Code from loading user-level MCP servers.
+        # keeps the per-run config self-contained (no user-level MCP servers).
         return write_mcp_config(config, run_id), warnings

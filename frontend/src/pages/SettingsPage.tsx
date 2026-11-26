@@ -16,26 +16,17 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const EDITABLE = [
-  "claude_bin",
+  "cliver_bin",
   "default_model",
   "anthropic_base_url",
   "anthropic_auth_token",
   "anthropic_model",
-  "anthropic_default_opus_model",
-  "anthropic_default_sonnet_model",
-  "anthropic_default_haiku_model",
-  "claude_code_subagent_model",
-  "claude_code_effort_level",
-  "claude_code_auto_compact_window",
-  "claude_code_disable_unknown_model_window_enforcement",
   "cliver_provider",
   "cliver_protocol",
   "cliver_base_url",
   "cliver_model",
   "cliver_api_key",
   "model_prices",
-  "permission_mode",
-  "max_budget_usd",
   "max_concurrent_runs",
   "agent_timeout_seconds",
   "gitea_url",
@@ -233,26 +224,6 @@ export function SettingsPage() {
             hintKey: "settings.secretHint",
           })}
           {field("anthropic_model", "settings.anthropicModel")}
-          {field("anthropic_default_opus_model", "settings.anthropicOpusModel")}
-          {field("anthropic_default_sonnet_model", "settings.anthropicSonnetModel")}
-          {field("anthropic_default_haiku_model", "settings.anthropicHaikuModel")}
-          {field("claude_code_subagent_model", "settings.subagentModel")}
-          {field("claude_code_effort_level", "settings.effortLevel")}
-          {field("claude_code_auto_compact_window", "settings.autoCompactWindow")}
-          <label className="flex items-center gap-2 text-sm md:col-span-2">
-            <input
-              type="checkbox"
-              checked={Boolean(values.claude_code_disable_unknown_model_window_enforcement)}
-              disabled={
-                locked("claude_code_disable_unknown_model_window_enforcement") || save.isPending
-              }
-              onChange={(event) =>
-                set("claude_code_disable_unknown_model_window_enforcement", event.target.checked)
-              }
-            />
-            {t("settings.disableWindowEnforcement")}
-            {sourceBadge("claude_code_disable_unknown_model_window_enforcement")}
-          </label>
         </CardContent>
       </Card>
 
@@ -389,18 +360,8 @@ export function SettingsPage() {
           <CardDescription>{t("agents.subtitle")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          {field("claude_bin", "settings.claudeBin", { hintKey: "settings.claudeBinHint" })}
+          {field("cliver_bin", "settings.cliverBin", { hintKey: "settings.cliverBinHint" })}
           {field("default_model", "settings.defaultModel", { hintKey: "settings.defaultModelHint" })}
-          {field("permission_mode", "settings.permissionMode", {
-            select: [
-              { value: "bypassPermissions", label: "bypassPermissions" },
-              { value: "acceptEdits", label: "acceptEdits" },
-              { value: "dontAsk", label: "dontAsk" },
-              { value: "auto", label: "auto" },
-              { value: "plan", label: "plan" },
-            ],
-          })}
-          {field("max_budget_usd", "settings.maxBudget", { type: "number" })}
           {field("max_concurrent_runs", "settings.maxConcurrent", { type: "number" })}
           {field("agent_timeout_seconds", "settings.agentTimeout", { type: "number" })}
         </CardContent>

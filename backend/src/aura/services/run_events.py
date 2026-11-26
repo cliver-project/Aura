@@ -10,9 +10,9 @@ from aura.db import SessionLocal
 from aura.models import AgentEvent, AgentRun
 from aura.services.event_bus import event_bus
 
-# Claude Code emits fine-grained progress events that are useful on a terminal
-# but would produce thousands of database rows per run. Persist only events
-# that carry conversational or tool-level meaning.
+# The cliver CLI emits one log line per tool interaction; earlier Claude Code
+# runs emitted fine-grained progress events. Persist only events that carry
+# conversational or tool-level meaning.
 NOISY_SYSTEM_SUBTYPES = {
     "thinking_tokens",
     "hook_started",

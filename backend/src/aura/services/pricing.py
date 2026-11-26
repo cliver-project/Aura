@@ -1,7 +1,7 @@
 """Per-model token pricing and cost calculation.
 
 Prices are USD per one million tokens. They live in ``app_settings`` as
-``model_prices`` and override the cost reported by Claude Code, which may not
+``model_prices`` and override the cost reported by the model provider, which may not
 know a custom provider's rates.
 """
 

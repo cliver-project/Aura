@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aura.db import get_session
 from aura.models import AgentProfile
 from aura.schemas import AgentCreate, AgentOut, AgentUpdate
-from aura.services.claude_env import mask_env, restore_masked_env
+from aura.services.cliver_env import mask_env, restore_masked_env
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
