@@ -500,7 +500,14 @@
     "envLocked": "Pinned by the environment",
     "onboarding": "Onboarding",
     "onboardingHint": "Re-run the identity, SSH, and Git setup wizard.",
-    "runOnboarding": "Run setup again"
+    "runOnboarding": "Run setup again",
+    "groupSystemOne": "System One selector",
+    "systemOneHint": "A local decision model that filters the tool and skill catalogue for cliver runs. Fail-open: a provider error keeps the full catalogue.",
+    "systemOneEnabled": "Enable the System One selector (local laya provider)",
+    "systemOneModel": "System One model",
+    "systemOneModelHint": "A laya checkpoint name, a repository id, or \"auto\".",
+    "systemOneDevice": "Device",
+    "systemOneDeviceHint": "\"auto\", \"cpu\", \"mps\", or \"cuda\"."
   },
   "logs": {
     "title": "Agent log",

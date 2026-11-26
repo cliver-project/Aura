@@ -49,6 +49,17 @@ def build_cliver_env(
     if provider and provider not in ("auto", "custom"):
         env["CLIVER_PROVIDER"] = provider
 
+    if runtime.get("system_one_enabled"):
+        model = str(runtime.get("system_one_model") or "").strip()
+        if not model:
+            raise ValueError("System One is enabled but no model is configured.")
+        env["CLIVER_SYSTEM_ONE_PROVIDER"] = "laya"
+        env["CLIVER_SYSTEM_ONE_MODEL"] = model
+        device = str(runtime.get("system_one_device") or "").strip()
+        if device and device != "auto":
+            env["CLIVER_SYSTEM_ONE_DEVICE"] = device
+        env["CLIVER_SELECTOR"] = "1"
+
     for key, value in (overrides or {}).items():
         if value is None or str(value) == "":
             continue

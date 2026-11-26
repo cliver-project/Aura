@@ -500,7 +500,14 @@
     "envLocked": "由环境变量锁定",
     "onboarding": "首次启动向导",
     "onboardingHint": "重新运行身份、SSH 和 Git 配置向导。",
-    "runOnboarding": "重新运行向导"
+    "runOnboarding": "重新运行向导",
+    "groupSystemOne": "System One 筛选器",
+    "systemOneHint": "本地决策模型，为 cliver 运行筛选工具与技能目录。失败开放：提供方出错时保留完整目录。",
+    "systemOneEnabled": "启用 System One 筛选器（本地 laya 提供方）",
+    "systemOneModel": "System One 模型",
+    "systemOneModelHint": "laya checkpoint 名称、仓库 id，或 \"auto\"。",
+    "systemOneDevice": "设备",
+    "systemOneDeviceHint": "\"auto\"、\"cpu\"、\"mps\" 或 \"cuda\"。"
   },
   "logs": {
     "title": "智能体日志",

@@ -26,6 +26,9 @@ const EDITABLE = [
   "cliver_base_url",
   "cliver_model",
   "cliver_api_key",
+  "system_one_enabled",
+  "system_one_model",
+  "system_one_device",
   "model_prices",
   "max_concurrent_runs",
   "agent_timeout_seconds",
@@ -364,6 +367,31 @@ export function SettingsPage() {
           {field("default_model", "settings.defaultModel", { hintKey: "settings.defaultModelHint" })}
           {field("max_concurrent_runs", "settings.maxConcurrent", { type: "number" })}
           {field("agent_timeout_seconds", "settings.agentTimeout", { type: "number" })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.groupSystemOne")}</CardTitle>
+          <CardDescription>{t("settings.systemOneHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <label className="flex items-center gap-2 text-sm md:col-span-2">
+            <input
+              type="checkbox"
+              checked={Boolean(values.system_one_enabled)}
+              disabled={locked("system_one_enabled") || save.isPending}
+              onChange={(event) => set("system_one_enabled", event.target.checked)}
+            />
+            {t("settings.systemOneEnabled")}
+            {sourceBadge("system_one_enabled")}
+          </label>
+          {field("system_one_model", "settings.systemOneModel", {
+            hintKey: "settings.systemOneModelHint",
+          })}
+          {field("system_one_device", "settings.systemOneDevice", {
+            hintKey: "settings.systemOneDeviceHint",
+          })}
         </CardContent>
       </Card>
 

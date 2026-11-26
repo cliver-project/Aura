@@ -155,6 +155,14 @@ class Settings(PlaybookSettings):
     cliver_model: str = ""
     cliver_api_key: str = ""
 
+    # System One decision model for cliver agent runs: the local laya
+    # provider filters the tool/skill catalogue when it grows past the CLI's
+    # built-in thresholds. The selector is fail-open — a provider error keeps
+    # the full catalogue.
+    system_one_enabled: bool = False
+    system_one_model: str = "auto"
+    system_one_device: str = "auto"
+
     anthropic_base_url: str = ""
     anthropic_auth_token: str = ""
     anthropic_model: str = ""
