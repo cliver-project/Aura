@@ -1,8 +1,8 @@
 # Aura — Project Instructions for AI Agents
 
 Aura is a local, single-user AI-native development center. It orchestrates
-Claude Code agent processes around Gitea with a FastAPI backend and a React
-frontend.
+cliver agent processes around Gitea with a FastAPI backend and a React
+frontend, composed on the cliver-playbook `rag` profile (basic + user + rag).
 
 ## Non-negotiable rules
 
@@ -10,8 +10,13 @@ frontend.
   user-visible string goes through `t()` and both locale files.
 - The human owner is the only actor who may merge a pull request. Never add
   auto-merge.
-- There is one human user. Do not add authentication, human roles, permissions,
-  or multi-tenancy.
+- There is one human owner. The owner signs in with the seeded `admin`
+  account through the composed identity stack; do not add more roles,
+  sign-up flows, or multi-tenancy. The admin role holds `*`.
+- Pin one cliver-playbook release everywhere: backend `==0.3.1`, frontend
+  git refs `#0.3.1`, `project-manifest.yaml` revision `0.3.1`. Never depend
+  on `main` or a branch. Never edit an installed package — go through its
+  seams or fix upstream.
 - Bind local services to `127.0.0.1`. Do not expose them on the network.
 - Every host-published port is its classic port plus `AURA_PORT_OFFSET`
   (default `100`). `scripts/ports.sh` is the single source, `scripts/compose.sh`
@@ -19,28 +24,50 @@ frontend.
   read time. New make targets and container commands must use them; never
   hard-code a host port.
 - Any LLM inference goes through cliver-core. Never add a direct provider SDK.
+  The coding pipeline's agent subprocess is the `cliver` CLI; skill pipelines
+  run cliver-core in-process.
 
 ## Architecture map
 
-- `backend/src/aura/main.py` — FastAPI app factory, lifespan, routers.
+- `project-manifest.yaml` — the composed package set, the pinned playbook
+  revision, and the decisions behind every reuse/configure/create choice.
+- `backend/src/aura/main.py` — FastAPI app factory: binds the playbook
+  runtime once, includes the basic/user/rag package routers, then Aura's
+  routers. `RequestMetaMiddleware` wraps every request; OAuth 2.1 is off.
+- `backend/src/aura/config.py` — `Settings` subclasses the rag package's
+  `Settings` (user -> basic underneath). Owns the `rag:` block defaults
+  (local `bge-m3` embedder, `bge-reranker-v2-m3` reranker, `pgvector-hybrid`
+  retriever, `cliver-core` chat LLM) and mirrors the `cliver_*` provider
+  fields into the RAG chat binding.
+- The composed knowledge base lives in the playbook `rag` package:
+  `GET /api/v1/rag/*` (documents, search, chat, stages) plus the RAG pages
+  under `/rag/documents`, `/rag/chat`, and `/admin/rag`. Aura owns no RAG
+  tables; the package's migration chain (version table `alembic_version_rag`)
+  runs before Aura's chain.
+- The identity stack lives in the playbook `user` package: `/api/v1/auth`,
+  `/api/v1/admin`. The migration seed creates the `admin` account with a
+  generated one-time password; onboarding sets the real one.
 - `backend/src/aura/models.py` — SQLAlchemy models (projects, requirements,
   versions, artifacts, agents, pipelines, stages, runs, events, skills, MCP,
   pipeline templates, settings).
 - `backend/src/aura/db/` — `base.py` (declarative Base + deterministic naming
   convention), `session.py` (async engine, session factory, request
   dependency), `testing.py` (create/drop helpers for tests only).
-- `backend/src/aura/alembic/` — Alembic environment and the single migration
-  chain (`versions/0001_initial.py`, `versions/0002_skill_pipelines.py`,
-  `versions/0003_pipeline_template_yaml.py`,
-  `versions/0004_export_bundles.py`,
-  `versions/0005_project_kind_pipeline.py`).
+- `backend/src/aura/alembic/` — Alembic environment and Aura's migration
+  chain (`versions/0001_initial.py` .. `versions/0006_remove_ragflow.py`).
   `backend/alembic.ini` is for authoring; `backend/src/aura/migrate.py` is the
-  programmatic CLI.
+  programmatic CLI. `upgrade head` runs the playbook chains first (basic ->
+  user -> rag, each with its own version table), then Aura's chain.
 - `backend/src/aura/services/onboarding.py`, `backend/src/aura/api/onboarding.py`
-  — first-run identity setup: OS defaults, Gitea account, SSH key, Git config,
-  and the dashboard gate.
+  — first-run setup: OS defaults, the owner login password (`/owner-account`),
+  Gitea account, SSH key, Git config, and the dashboard gate.
 - `backend/src/aura/services/` — the control plane:
-  - `claude_runner.py` — Claude Code subprocess, stream-json parsing, cancellation.
+  - `cliver_runner.py` — cliver CLI subprocess: one `-y` task per run, stderr
+    `[tool]` lines surfaced as events, cancellation. Accepted gaps: no
+    stream-json, no usage/cost, no session id, no MCP servers, no budget flag
+    (recorded in the project manifest for the upstream loop).
+  - `cliver_env.py` — CLIVER_* environment mapping from the `cliver_*` and
+    `system_one_*` settings, plus per-agent overrides and secret masking.
   - `run_events.py` — event persistence and noise filtering.
   - `event_bus.py` — in-process live event fan-out.
   - `pipeline.py` — stage orchestration and Gitea/Git side effects.
@@ -76,6 +103,9 @@ frontend.
     `harness-builder`), kind validation, and the default pipeline per kind.
   - `llm_binding.py` — resolves `cliver_*` settings into a cliver-core
     `ModelBinding`; the only path to in-process model calls.
+  - `settings_service.py` — runtime settings precedence for Aura's own keys
+    (environment > database > defaults). The playbook packages' runtime
+    settings have their own admin surface at `/api/v1/admin/settings`.
 - `backend/src/aura/api/pipeline_templates.py` — template list/get/create/update.
 - `backend/src/aura/api/exports.py` — export recipe listing, bundle history,
   creation, and zip download.
@@ -86,6 +116,13 @@ frontend.
 - `backend/src/aura/prompts/stages.py` — English stage prompts and deliverables.
 - `frontend/src/pages/` — Onboarding, Dashboard, Projects, Project detail,
   Requirement detail, Agents, Skills, Pipelines, MCP, Runs, Harnesses, Settings.
+- `frontend/src/routes.tsx`, `frontend/src/App.tsx` — the composed shell:
+  playbook `AuthAppLayout` + `basicRoutes`/`userRoutes`/`ragRoutes` plus Aura's
+  pages; the user package's admin settings page is remapped to
+  `/admin-settings` so Aura's settings page owns `/settings`.
+- `frontend/pnpm-workspace.yaml`, `frontend/.npmrc` — git-tag dependency
+  overrides (all four playbook packages) and `node-linker=hoisted` for
+  Tailwind's `@source` scanner.
 - `frontend/src/pages/ProjectsPage.tsx` — project list with All/Code/Harness
   filters, kind and project-pipeline selection on creation, and harness cards
   routed to `/harness/:name`.
@@ -124,14 +161,10 @@ frontend.
   harness packages. Owner-private datasets live under `var/knowledge/<name>/`
   and take precedence over shared and recipe-local copies.
 - `docker-compose.yml` — PostgreSQL, Gitea, optional runner.
-- `infra/ragflow/` — RAGFlow v1.0.0-rc2 stack (Go backend, amd64 under
-  emulation on macOS). `make rag-up` starts it; the onboarding wizard and
-  Settings store `ragflow_url`/`ragflow_api_key` in the database.
-- `backend/src/aura/services/ragflow.py`, `backend/src/aura/api/knowledge.py`
-  — RAGFlow health, API-key provisioning, and dataset listing.
-- `frontend/src/pages/KnowledgePage.tsx` — knowledge-base status and datasets.
+- `docker-compose.yml` — PostgreSQL (pgvector image), Gitea, optional runner.
+  The local BGE models download on first use into the HF cache.
 - `scripts/ports.sh` — single source of host ports (`base + AURA_PORT_OFFSET`).
-- `scripts/compose.sh` — Docker Compose wrapper for the Aura and RAGFlow stacks.
+- `scripts/compose.sh` — Docker Compose wrapper for the Aura stack.
 - `scripts/bootstrap.sh` — secrets, containers, Gitea admin, API token.
 - `scripts/dev.sh` — start/stop/status for backend and frontend.
 
@@ -145,9 +178,6 @@ make down               # stop app processes
 make status             # process and container status
 make ports              # print every effective host port (base + offset)
 make check              # backend lint/tests + frontend typecheck/build
-make rag-up             # start the RAGFlow v1.0.0-rc2 stack
-make rag-down           # stop RAGFlow (volumes persist)
-make rag-logs           # follow RAGFlow server logs
 make actions-up         # start/restart the Gitea Actions runner (also started by make up)
 ```
 
@@ -175,12 +205,12 @@ refine -> spec -> challenge -> consolidate -> implement -> verify -> code_review
   open pull request instead of opening a duplicate.
 - After `code_review`, the pipeline must stop at `awaiting_merge`.
 - A stage succeeds only when its postcondition file exists and is meaningful,
-  even if the Claude process exits zero.
+  even if the cliver process exits zero.
 
 ## Skill pipeline contract
 
-Skill pipelines run cliver-core in-process; they never spawn Claude Code and
-never modify the coding pipeline in `services/pipeline.py`.
+Skill pipelines run cliver-core in-process; they never spawn the cliver CLI
+and never modify the coding pipeline in `services/pipeline.py`.
 
 - Templates are authored with the Pipelines form builder and stored as
   canonical YAML in `pipeline_templates`; built-in seeds remain Markdown
@@ -316,7 +346,8 @@ owns the recipe files under `var/bundles/<name>/`.
 - Database schema changes require an Alembic migration. Never edit the live
   schema by hand and never call `create_all` from application startup.
   `create_all` lives only in `aura/db/testing.py` for tests and throwaway
-  databases.
+  databases. New tables extend Aura's chain or the playbook's own chain —
+  never ALTER a playbook table from Aura's migrations.
 - `make migrate`, `make backend`, and `scripts/dev.sh` apply migrations before
   uvicorn starts. A directly launched uvicorn against an unmigrated database
   fails with `Run: make migrate`.
@@ -325,13 +356,14 @@ owns the recipe files under `var/bundles/<name>/`.
 - First-run onboarding state is the `app_settings.onboarding_completed` row.
   `GET /api/onboarding/status` is the source of truth, and the React gate must
   not render the application until it returns `completed: true`. The status
-  includes Gitea, SSH, Git, and RAGFlow; RAGFlow is required and must be
-  healthy with a valid API key.
+  includes the owner login password, Gitea, SSH, and Git.
+  `POST /api/onboarding/owner-account` sets the owner password on the seeded
+  admin account through the user package's `set_password` service.
   `POST /api/onboarding/reset` reopens the wizard; the Settings button uses it.
-  `POST /api/onboarding/ragflow` creates an API key through the local RAGFlow
-  admin when the key field is empty, then stores the URL/key in `app_settings`.
   Keep every onboarding action idempotent and never return passwords or
-  tokens in API responses.
+  tokens in API responses. The React gate must not render the application
+  until onboarding is completed, and the auth layout bounces anonymous
+  visitors to `/login`.
 
 ## Security
 
