@@ -38,11 +38,11 @@ def upgrade() -> None:
         sa.UniqueConstraint("role_key", name=op.f("agent_profiles_role_key_key")),
     )
     op.create_table(
-        "app_settings",
+        "aura_settings",
         sa.Column("key", sa.String(length=150), nullable=False),
         sa.Column("value", sa.JSON(), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.PrimaryKeyConstraint("key", name=op.f("app_settings_pkey")),
+        sa.PrimaryKeyConstraint("key", name=op.f("aura_settings_pkey")),
     )
     op.create_table(
         "mcp_servers",
@@ -275,6 +275,6 @@ def downgrade() -> None:
     op.drop_table("skills")
     op.drop_table("projects")
     op.drop_table("mcp_servers")
-    op.drop_table("app_settings")
+    op.drop_table("aura_settings")
     op.drop_table("agent_profiles")
     # ### end Alembic commands ###

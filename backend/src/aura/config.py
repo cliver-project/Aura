@@ -14,6 +14,7 @@ baseline every other layer is merged over.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -177,20 +178,32 @@ class Settings(PlaybookSettings):
 
     @model_validator(mode="after")
     def _mirror_cliver_binding_into_rag(self) -> Settings:
-        """Point the RAG chat binding at Aura's cliver_* provider settings.
+        """Point the RAG chat binding at Aura's provider settings.
 
         The owner configures one provider (model, endpoint, key, protocol)
-        and both the skill-pipeline binding and the RAG chat LLM use it.
-        Explicit rag.cliver_llm fields always win, so the admin settings
-        section can still diverge the RAG binding at runtime.
+        and the skill-pipeline binding, the cliver CLI, and the RAG chat LLM
+        all use it. The resolution chain matches ``services/llm_binding.py``'s
+        auto mode: cliver_* first, then the anthropic_* fields, then the
+        conventional shell variables. Explicit ``rag.cliver_llm`` fields
+        always win, so the admin settings section can still diverge the RAG
+        binding at runtime.
         """
         binding = self.rag.cliver_llm
         if not binding.model:
-            binding.model = self.cliver_model
+            binding.model = self.cliver_model or self.anthropic_model or os.environ.get("ANTHROPIC_MODEL", "")
         if not binding.base_url:
-            binding.base_url = self.cliver_base_url
+            binding.base_url = (
+                self.cliver_base_url
+                or self.anthropic_base_url
+                or os.environ.get("ANTHROPIC_BASE_URL", "")
+            )
         if not binding.api_key:
-            binding.api_key = self.cliver_api_key
+            binding.api_key = (
+                self.cliver_api_key
+                or self.anthropic_auth_token
+                or os.environ.get("ANTHROPIC_AUTH_TOKEN", "")
+                or os.environ.get("ANTHROPIC_API_KEY", "")
+            )
         if binding.provider_name is None:
             provider = self.cliver_provider.strip().lower()
             # "auto" and "custom" resolve through the base_url in Aura's

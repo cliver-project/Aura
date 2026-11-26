@@ -23,16 +23,15 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.drop_column("projects", "ragflow_dataset_ids")
     op.execute("delete from mcp_servers where name = 'ragflow'")
+    # skill_names is a JSON column; the containment operator needs jsonb.
     op.execute(
         "update agent_profiles "
         "set skill_names = ("
         "  select coalesce(jsonb_agg(element), '[]'::jsonb) "
-        "  from jsonb_array_elements_text(skill_names) as element "
+        "  from jsonb_array_elements_text(skill_names::jsonb) as element "
         "  where element <> 'knowledge-base'"
-        ") where skill_names ? 'knowledge-base'"
+        ") where skill_names::jsonb ? 'knowledge-base'"
     )
-    op.execute("delete from app_settings where key = 'knowledge_defaults_applied'")
-
 
 def downgrade() -> None:
     op.add_column(

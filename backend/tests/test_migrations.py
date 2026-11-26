@@ -39,7 +39,7 @@ def test_offline_upgrade_renders_all_tables() -> None:
         "agent_events",
         "skills",
         "mcp_servers",
-        "app_settings",
+        "aura_settings",
         "pipeline_templates",
         "export_bundles",
     ):

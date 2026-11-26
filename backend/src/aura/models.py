@@ -277,7 +277,10 @@ class ExportBundle(Base):
 
 
 class AppSetting(Base):
-    __tablename__ = "app_settings"
+    # Named to avoid colliding with the playbook basic package's own
+    # ``app_settings`` table (section/values runtime settings, ADR-0021);
+    # the two are different mechanisms and both are installed.
+    __tablename__ = "aura_settings"
 
     key: Mapped[str] = mapped_column(String(150), primary_key=True)
     value: Mapped[Any] = mapped_column(JSON, nullable=True)

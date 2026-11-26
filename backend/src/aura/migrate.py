@@ -28,8 +28,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aura import alembic as migrations
 from aura.config import get_settings
 
-# The playbook packages own their own migration chains (each with its own
-# version table). They run in dependency order before Aura's chain.
+# The playbook packages own their migration chains (each with its own version
+# table). Aura's chain runs FIRST: 0007 renames Aura's legacy app_settings
+# table out of the way before the basic package creates its own. The chains
+# share no foreign keys, so the order is otherwise free; keep Aura first.
 PLAYBOOK_CHAINS = (
     ("cliver-playbook-app-basic", run_basic_chain),
     ("cliver-playbook-app-user", run_user_chain),
@@ -45,16 +47,23 @@ def _sync_url(database_url: str | None) -> str:
     return url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
 
 
-def run_playbook_chains(database_url: str | None = None) -> None:
-    """Upgrade every playbook chain to head, in dependency order."""
+def run_all_chains(database_url: str | None = None) -> None:
+    """Upgrade Aura's chain, then every playbook chain, to head."""
     sync_url = _sync_url(database_url)
+    print("[aura] chain: aura", file=sys.stderr)
+    migrations.upgrade("head", sync_url)
     for name, run in PLAYBOOK_CHAINS:
         print(f"[aura] playbook chain: {name}", file=sys.stderr)
         run(sync_url)
 
 
 async def ensure_current_revision(session: AsyncSession) -> None:
-    """Fail fast when the application starts against an unmigrated database."""
+    """Fail fast when the application starts against an unmigrated database.
+
+    Checks Aura's own ``alembic_version`` table; the playbook chains use their
+    own version tables and are applied by ``run_all_chains`` during
+    ``upgrade``.
+    """
     head = ScriptDirectory.from_config(migrations.make_config()).get_current_head()
     try:
         row = (await session.execute(text("select version_num from alembic_version"))).scalar_one_or_none()
@@ -113,8 +122,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "upgrade":
         if not args.sql:
-            run_playbook_chains(database_url)
-        migrations.upgrade(args.revision, database_url, sql=args.sql)
+            run_all_chains(database_url)
+        else:
+            migrations.upgrade(args.revision, database_url, sql=args.sql)
     elif args.command == "downgrade":
         migrations.downgrade(args.revision, database_url, sql=args.sql)
     elif args.command == "stamp":
