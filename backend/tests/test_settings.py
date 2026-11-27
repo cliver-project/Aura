@@ -105,3 +105,28 @@ def test_environment_port_offset_applies_to_local_defaults(monkeypatch) -> None:
     assert settings.port_offset == 50
     assert settings.gitea_url == "http://localhost:3050"
     clear_settings_cache()
+
+
+def test_shared_identity_fills_every_service_default() -> None:
+    settings = Settings(_env_file=None, username="lgao", password="secret")
+    assert settings.gitea_user == "lgao"
+    assert settings.gitea_owner == "lgao"
+    assert settings.gitea_password == "secret"
+    assert settings.database_url == "postgresql+asyncpg://lgao:secret@127.0.0.1:5533/aura"
+
+
+def test_explicit_service_fields_win_over_the_shared_identity() -> None:
+    settings = Settings(
+        _env_file=None,
+        username="lgao",
+        password="secret",
+        database_url="postgresql+asyncpg://other:pw@db.remote.example:5432/aura",
+        gitea_user="gitea-bot",
+    )
+    assert settings.gitea_user == "gitea-bot"
+    assert settings.database_url == "postgresql+asyncpg://other:pw@db.remote.example:5432/aura"
+
+
+def test_shared_identity_password_is_url_encoded_in_the_database_url() -> None:
+    settings = Settings(_env_file=None, username="lgao", password="p@ss word")
+    assert "p%40ss%20word" in settings.database_url

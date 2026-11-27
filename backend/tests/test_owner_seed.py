@@ -55,7 +55,7 @@ class _FakeUser:
 @pytest.fixture
 def owner_settings(monkeypatch):
     def configure(password: str, username: str = "") -> None:
-        fake = type("S", (), {"owner_password": password, "owner_username": username})()
+        fake = type("S", (), {"password": password, "username": username})()
         monkeypatch.setattr(seed_module, "get_settings", lambda: fake)
 
     return configure

@@ -28,20 +28,21 @@ DOCLING_MCP_HEALTH_CHECK = {
 
 
 async def seed_owner_account(session: AsyncSession) -> None:
-    """Ensure the local convenience owner account matches ``.env``.
+    """Ensure the owner login matches the single local identity.
 
-    Enabled only when ``AURA_OWNER_PASSWORD`` is set. The username comes
-    from ``AURA_OWNER_USERNAME`` or the OS user. The account holds the admin
+    Enabled only when ``AURA_PASSWORD`` is set. The username is
+    ``AURA_USERNAME`` or the OS user when empty — the same identity as the
+    PostgreSQL superuser and the Gitea account. The account holds the admin
     role, never forces a password change, and its password is synced from
-    the environment on every startup — the ``.env`` file is the source of
-    truth for this account, so rotating the value there takes effect on the
-    next restart. The onboarding owner-account marker is set, so the wizard
-    step reads as already done.
+    the environment on every startup — ``.env`` is the source of truth, so
+    rotating the value there takes effect on the next restart. The
+    onboarding owner-account marker is set, so the wizard step reads as
+    already done.
 
     The values are env-only: the password never reaches the settings API.
     """
     settings = get_settings()
-    password = settings.owner_password
+    password = settings.password
     if not password:
         return
 
@@ -49,7 +50,7 @@ async def seed_owner_account(session: AsyncSession) -> None:
     from cliver_playbook.app.user.models.entities import Role, UserRole
     from cliver_playbook.app.user.services import users as user_service
 
-    username = settings.owner_username.strip() or getpass.getuser()
+    username = settings.username.strip() or getpass.getuser()
     try:
         admin_role_id = (
             await session.execute(select(Role.id).where(Role.code == "admin"))
@@ -70,11 +71,11 @@ async def seed_owner_account(session: AsyncSession) -> None:
             role_ids=[admin_role_id],
             must_change_password=False,
         )
-        logger.info("Owner account seeded: %s (admin role, password from AURA_OWNER_PASSWORD)", username)
+        logger.info("Owner account seeded: %s (admin role, password from AURA_PASSWORD)", username)
     else:
         if not await averify_password(password, user.password_hash or ""):
             await user_service.set_password(session, user, await ahash_password(password))
-            logger.info("Owner account password re-synced from AURA_OWNER_PASSWORD: %s", username)
+            logger.info("Owner account password re-synced from AURA_PASSWORD: %s", username)
         role_ids = [
             role_id
             for (role_id,) in await session.execute(

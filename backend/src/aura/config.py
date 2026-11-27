@@ -18,7 +18,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from cliver_playbook.app.rag.settings import RagSettings
 from cliver_playbook.app.rag.settings import Settings as PlaybookSettings
@@ -75,7 +75,13 @@ def rebase_local_urls(values: dict[str, str], port_offset: int) -> dict[str, str
 
 
 def rebase_database_url(value: str, port: int) -> str:
-    """Move a local database URL onto ``port``; remote URLs stay unchanged."""
+    """Move a local database URL onto ``port``; remote URLs stay unchanged.
+
+    The userinfo is rebuilt explicitly: SQLAlchemy's parse-then-render round
+    trip restores the raw characters (a percent-encoded ``%40`` comes back as
+    a literal ``@``), which would silently corrupt credentials containing
+    URL special characters in the URL handed to the database driver.
+    """
     if not value:
         return value
     try:
@@ -84,7 +90,16 @@ def rebase_database_url(value: str, port: int) -> str:
         return value
     if url.host not in LOCAL_HOSTNAMES:
         return value
-    return url.set(port=port).render_as_string(hide_password=False)
+    rebased = url.set(port=port)
+    userinfo = quote(rebased.username or "", safe="")
+    if rebased.password is not None:
+        userinfo += f":{quote(rebased.password, safe='')}"
+    host = rebased.host or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = f"{userinfo}@{host}:{rebased.port}" if userinfo else f"{host}:{rebased.port}"
+    database = f"/{rebased.database.lstrip('/')}" if rebased.database else ""
+    return f"{rebased.drivername}://{netloc}{database}"
 
 
 class Settings(PlaybookSettings):
@@ -121,13 +136,25 @@ class Settings(PlaybookSettings):
         )
     )
     port_offset: int = Field(default=100, ge=0, le=40000)
-    database_url: str = "postgresql+asyncpg://aura:aura@127.0.0.1:5433/aura"
+
+    # One local identity. ``username``/``password`` (AURA_USERNAME /
+    # AURA_PASSWORD in .env) are the single source for the PostgreSQL
+    # superuser, the Gitea account, and the Aura owner login. bootstrap.sh
+    # seeds .env and keeps the services in sync; these fields are
+    # environment-only and never exposed through the settings API.
+    username: str = ""
+    password: str = ""
+
+    # Per-service fields derive from the identity when empty (see
+    # _derive_shared_identity); explicit values win, so a remote database
+    # or a differently named Gitea account stays possible.
+    database_url: str = ""
 
     gitea_url: str = "http://localhost:3000"
-    gitea_user: str = "aura"
+    gitea_user: str = ""
     gitea_password: str = ""
     gitea_token: str = ""
-    gitea_owner: str = "aura"
+    gitea_owner: str = ""
     gitea_request_timeout: float = 30.0
     gitea_language: str = "en-US"
 
@@ -156,14 +183,6 @@ class Settings(PlaybookSettings):
     cliver_model: str = ""
     cliver_api_key: str = ""
 
-    # Local convenience owner account: when owner_password is set (typically
-    # from .env), startup seeding ensures an account with owner_username (the
-    # OS user when empty) exists, holds the admin role, and matches this
-    # password. The .env file is the source of truth for this account; the
-    # values are env-only and never exposed through the settings API.
-    owner_username: str = ""
-    owner_password: str = ""
-
     # System One decision model for cliver agent runs: the local laya
     # provider filters the tool/skill catalogue when it grows past the CLI's
     # built-in thresholds. The selector is fail-open — a provider error keeps
@@ -183,6 +202,27 @@ class Settings(PlaybookSettings):
 
     # Empty means derive from frontend_port; an explicit list is respected.
     cors_origins: list[str] = []
+
+    @model_validator(mode="after")
+    def _derive_shared_identity(self) -> Settings:
+        """One local identity fills every per-service default.
+
+        ``AURA_USERNAME`` / ``AURA_PASSWORD`` in ``.env`` are the single
+        source; the per-service fields below stay empty in the common case
+        and derive here. Explicit fields always win, so a remote database or
+        a differently named Gitea account remains configurable.
+        """
+        if not self.gitea_user:
+            self.gitea_user = self.username or "aura"
+        if not self.gitea_owner:
+            self.gitea_owner = self.gitea_user
+        if not self.gitea_password:
+            self.gitea_password = self.password
+        if not self.database_url:
+            user = self.username or "aura"
+            password = quote(self.password or "aura", safe="")
+            self.database_url = f"postgresql+asyncpg://{user}:{password}@127.0.0.1:5433/aura"
+        return self
 
     @model_validator(mode="after")
     def _mirror_cliver_binding_into_rag(self) -> Settings:
