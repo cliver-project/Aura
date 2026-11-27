@@ -46,6 +46,7 @@ from aura.services.seed import (
     reconcile_stale_runs,
     seed_default_agents,
     seed_default_mcp_servers,
+    seed_owner_account,
 )
 
 
@@ -56,6 +57,7 @@ async def lifespan(app: FastAPI):
     async with settings_lifespan(app):
         async with SessionLocal() as session:
             await ensure_current_revision(session)
+            await seed_owner_account(session)
             cleanup_runtime_configs()
             await seed_default_mcp_servers(session)
             await seed_default_agents(session)

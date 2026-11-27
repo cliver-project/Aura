@@ -156,6 +156,14 @@ class Settings(PlaybookSettings):
     cliver_model: str = ""
     cliver_api_key: str = ""
 
+    # Local convenience owner account: when owner_password is set (typically
+    # from .env), startup seeding ensures an account with owner_username (the
+    # OS user when empty) exists, holds the admin role, and matches this
+    # password. The .env file is the source of truth for this account; the
+    # values are env-only and never exposed through the settings API.
+    owner_username: str = ""
+    owner_password: str = ""
+
     # System One decision model for cliver agent runs: the local laya
     # provider filters the tool/skill catalogue when it grows past the CLI's
     # built-in thresholds. The selector is fail-open — a provider error keeps

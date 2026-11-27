@@ -10,9 +10,15 @@ frontend, composed on the cliver-playbook `rag` profile (basic + user + rag).
   user-visible string goes through `t()` and both locale files.
 - The human owner is the only actor who may merge a pull request. Never add
   auto-merge.
-- There is one human owner. The owner signs in with the seeded `admin`
-  account through the composed identity stack; do not add more roles,
-  sign-up flows, or multi-tenancy. The admin role holds `*`.
+- There is one human owner, served by the composed identity stack. Do not
+  add sign-up flows or multi-tenancy. The admin role holds `*`. Two accounts
+  may exist for the same owner: the `admin` account seeded by the user
+  package's migration (one-time printed password; the onboarding wizard sets
+  the real one), and an optional local convenience account (`AURA_OWNER_*
+  in `.env`: username defaults to the OS user, password synced from the
+  environment at startup, admin role, no forced password change). The
+  owner-password values are env-only and must never surface through the
+  settings API.
 - Pin one cliver-playbook release everywhere: backend `==0.3.1`, frontend
   git refs `#0.3.1`, `project-manifest.yaml` revision `0.3.1`. Never depend
   on `main` or a branch. Never edit an installed package — go through its

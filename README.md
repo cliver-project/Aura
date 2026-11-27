@@ -114,6 +114,9 @@ Gitea. Until it is, the dashboard stays locked and a setup wizard is shown:
    with the Gitea primary email.
 4. **Owner account** — set the password for the `admin` login. After the
    wizard completes, the browser signs in once and the session persists.
+   This step is unnecessary when `AURA_OWNER_PASSWORD` is set in `.env`: the
+   local convenience account (username from `AURA_OWNER_USERNAME`, defaulting
+   to your OS user) is seeded at startup and this step completes itself.
 5. **Finish** — Aura validates every step and unlocks the dashboard.
 
 The Gitea password is `AURA_GITEA_PASSWORD` in `.env`. It is a random

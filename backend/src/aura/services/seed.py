@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import getpass
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aura.models import AgentProfile, McpServer
+from aura.config import get_settings
+from aura.models import AgentProfile, AppSetting, McpServer
+from aura.services.onboarding import OWNER_ACCOUNT_KEY
+
+logger = logging.getLogger(__name__)
 
 DOCLING_MCP_NAME = "docling"
 DOCLING_MCP_VERSION = "2.2.1"
@@ -18,6 +25,72 @@ DOCLING_MCP_HEALTH_CHECK = {
     "tool": "convert_document_into_docling_document",
     "expected": "a document_key is returned, then Markdown is exported",
 }
+
+
+async def seed_owner_account(session: AsyncSession) -> None:
+    """Ensure the local convenience owner account matches ``.env``.
+
+    Enabled only when ``AURA_OWNER_PASSWORD`` is set. The username comes
+    from ``AURA_OWNER_USERNAME`` or the OS user. The account holds the admin
+    role, never forces a password change, and its password is synced from
+    the environment on every startup — the ``.env`` file is the source of
+    truth for this account, so rotating the value there takes effect on the
+    next restart. The onboarding owner-account marker is set, so the wizard
+    step reads as already done.
+
+    The values are env-only: the password never reaches the settings API.
+    """
+    settings = get_settings()
+    password = settings.owner_password
+    if not password:
+        return
+
+    from cliver_playbook.app.user.auth.passwords import ahash_password, averify_password
+    from cliver_playbook.app.user.models.entities import Role, UserRole
+    from cliver_playbook.app.user.services import users as user_service
+
+    username = settings.owner_username.strip() or getpass.getuser()
+    try:
+        admin_role_id = (
+            await session.execute(select(Role.id).where(Role.code == "admin"))
+        ).scalar_one()
+        user = await user_service.get_user_by_username(session, username)
+    except Exception as exc:  # noqa: BLE001 - any read failure means "not migrated"
+        raise RuntimeError(
+            "The playbook identity tables are missing. Apply every migration chain: make migrate"
+        ) from exc
+
+    if user is None:
+        user = await user_service.create_user(
+            session,
+            username=username,
+            password_hash=await ahash_password(password),
+            email=None,
+            display_name=username,
+            role_ids=[admin_role_id],
+            must_change_password=False,
+        )
+        logger.info("Owner account seeded: %s (admin role, password from AURA_OWNER_PASSWORD)", username)
+    else:
+        if not await averify_password(password, user.password_hash or ""):
+            await user_service.set_password(session, user, await ahash_password(password))
+            logger.info("Owner account password re-synced from AURA_OWNER_PASSWORD: %s", username)
+        role_ids = [
+            role_id
+            for (role_id,) in await session.execute(
+                select(UserRole.role_id).where(UserRole.user_id == user.id)
+            )
+        ]
+        if admin_role_id not in role_ids:
+            await user_service.set_user_roles(session, user.id, [*role_ids, admin_role_id])
+
+    marker = await session.get(AppSetting, OWNER_ACCOUNT_KEY)
+    if marker is None:
+        session.add(AppSetting(key=OWNER_ACCOUNT_KEY, value=True))
+    else:
+        marker.value = True
+    await session.commit()
+
 
 COMMON_RULES = """
 You are an autonomous agent inside Aura, a local single-user development center.
