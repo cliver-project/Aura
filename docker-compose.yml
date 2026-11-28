@@ -14,8 +14,12 @@ services:
     container_name: aura-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: aura
-      POSTGRES_PASSWORD: ${AURA_POSTGRES_PASSWORD:-aura}
+      # The single local identity (AURA_USERNAME/AURA_PASSWORD in .env) is
+      # the PostgreSQL superuser. AURA_POSTGRES_USER/AURA_POSTGRES_PASSWORD
+      # override for a pre-existing data volume. These take effect only on a
+      # fresh volume; init.sql re-syncs an existing cluster.
+      POSTGRES_USER: ${AURA_POSTGRES_USER:-${AURA_USERNAME:-aura}}
+      POSTGRES_PASSWORD: ${AURA_POSTGRES_PASSWORD:-${AURA_PASSWORD:-aura}}
       POSTGRES_DB: aura
     ports:
       - "127.0.0.1:${AURA_POSTGRES_PORT:-5533}:5432"
@@ -23,7 +27,7 @@ services:
       - aura_pg_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aura -d aura"]
+      test: ["CMD-SHELL", "pg_isready -U ${AURA_POSTGRES_USER:-${AURA_USERNAME:-aura}} -d aura"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -33,7 +37,7 @@ services:
     container_name: aura-db-admin
     restart: unless-stopped
     command:
-      - "--url=postgres://aura:${AURA_POSTGRES_PASSWORD:-aura}@db:5432/aura?sslmode=disable"
+      - "--url=postgres://${AURA_POSTGRES_USER:-${AURA_USERNAME:-aura}}:${AURA_POSTGRES_PASSWORD:-${AURA_PASSWORD:-aura}}@db:5432/aura?sslmode=disable"
       - "--bind=0.0.0.0"
       - "--listen=8081"
       - "--skip-open"
@@ -53,8 +57,8 @@ services:
       GITEA__database__DB_TYPE: postgres
       GITEA__database__HOST: db:5432
       GITEA__database__NAME: gitea
-      GITEA__database__USER: aura
-      GITEA__database__PASSWD: ${AURA_POSTGRES_PASSWORD:-aura}
+      GITEA__database__USER: ${AURA_POSTGRES_USER:-${AURA_USERNAME:-aura}}
+      GITEA__database__PASSWD: ${AURA_POSTGRES_PASSWORD:-${AURA_PASSWORD:-aura}}
       GITEA__server__ROOT_URL: http://localhost:${AURA_GITEA_HTTP_PORT:-3100}/
       GITEA__server__HTTP_PORT: "3000"
       GITEA__server__SSH_PORT: "${AURA_GITEA_SSH_PORT:-2322}"

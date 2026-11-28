@@ -88,15 +88,17 @@ def os_full_name() -> str:
 
 
 def suggest_identity() -> OnboardingSuggested:
+    """Explicit .env identity first, then the git identity, then the OS."""
+    settings = get_settings()
     try:
         os_user = getpass.getuser()
     except OSError:
         os_user = os.environ.get("USER", "user")
     git_name, git_email = read_git_identity()
     return OnboardingSuggested(
-        username=os_user,
-        full_name=git_name or os_full_name() or os_user,
-        email=git_email,
+        username=settings.username or os.environ.get("USERNAME", "") or os_user,
+        full_name=settings.full_name or git_name or os_full_name() or os_user,
+        email=settings.email or git_email,
     )
 
 
@@ -335,45 +337,42 @@ async def get_status(session: AsyncSession) -> OnboardingStatus:
 
 
 async def configure_gitea_user(session: AsyncSession, request: GiteaIdentityRequest) -> OnboardingStatus:
+    """Confirm the Gitea side of the single local identity.
+
+    bootstrap.sh has already created the account from AURA_USERNAME /
+    AURA_PASSWORD / AURA_FULL_NAME / AURA_EMAIL. The wizard therefore never
+    renames or re-emails the account (one definition in .env, one account
+    everywhere); it aligns the display name when the request carries one
+    and makes sure the settings point at the identity.
+    """
+    settings = get_settings()
     username = validate_username(request.username)
-    email = validate_email(request.email)
-    full_name = request.full_name.strip() or username
-    password = get_settings().gitea_password
+    if username != settings.username:
+        raise OnboardingError(
+            f"The Gitea account is the local identity '{settings.username}' "
+            "(set AURA_USERNAME in .env to change it); the wizard only confirms it.",
+        )
+    password = settings.gitea_password
     if not password:
         raise OnboardingError("Gitea admin password is not configured. Run: make bootstrap")
 
     runtime = await SettingsService.effective_raw(session)
     client = gitea_client(runtime)
-    created = False
     try:
         await client.get_user(username)
     except GiteaError as exc:
-        if exc.status != 404:
-            raise OnboardingError(str(exc), 502) from exc
-        try:
-            await client.create_user(
-                username=username,
-                email=email,
-                password=password,
-                full_name=full_name,
-                login_name=username,
-                must_change_password=False,
-                send_notify=False,
-                source_id=0,
-            )
-        except GiteaError as create_error:
-            if create_error.status == 422:
-                raise OnboardingError(
-                    "Gitea could not create the account. The email or username may already be used by another account."
-                ) from create_error
-            raise OnboardingError(str(create_error), 502) from create_error
-        created = True
+        if exc.status == 404:
+            raise OnboardingError(
+                "The Gitea account for the identity is missing. Run: make bootstrap",
+                409,
+            ) from exc
+        raise OnboardingError(str(exc), 502) from exc
 
+    full_name = request.full_name.strip() or settings.full_name or username
     try:
         await client.update_user(
             username,
             full_name=full_name,
-            email=email,
             login_name=username,
             source_id=0,
         )
@@ -388,7 +387,7 @@ async def configure_gitea_user(session: AsyncSession, request: GiteaIdentityRequ
         "gitea_user": username,
         "gitea_owner": username,
     }
-    if created or str(runtime.get("gitea_user") or "") != username:
+    if str(runtime.get("gitea_user") or "") != username:
         try:
             token_response = await client.create_user_token(
                 username,
@@ -411,7 +410,7 @@ async def configure_gitea_user(session: AsyncSession, request: GiteaIdentityRequ
     updated_runtime = await SettingsService.effective_raw(session)
     await apply_gitea_language(
         updated_runtime,
-        str(updated_runtime.get("gitea_language") or get_settings().gitea_language),
+        str(updated_runtime.get("gitea_language") or settings.gitea_language),
     )
     return await get_status(session)
 

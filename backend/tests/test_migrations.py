@@ -51,22 +51,19 @@ def test_offline_upgrade_renders_all_tables() -> None:
     assert "alembic_version" in sql
     assert "env JSON NOT NULL" in sql
     assert "model_usage JSON NOT NULL" in sql
-    assert "ADD COLUMN kind VARCHAR(20) DEFAULT 'code' NOT NULL" in sql
-    assert "ADD COLUMN template VARCHAR(64)" in sql
-    assert "ADD COLUMN commit_sha VARCHAR(64)" in sql
-    assert "ADD COLUMN title VARCHAR(300) DEFAULT '' NOT NULL" in sql
-    assert "ADD COLUMN position INTEGER DEFAULT '0' NOT NULL" in sql
-    assert "pipeline_templates_name_key" in sql
+    # Baseline: every column arrives inline in CREATE TABLE, no ALTER chain.
+    assert "ALTER TABLE" not in sql
+    assert "kind VARCHAR(20) NOT NULL" in sql
+    assert "pipeline_template VARCHAR(64) NOT NULL" in sql
+    assert "commit_sha VARCHAR(64)" in sql
+    assert "title VARCHAR(300)" in sql
+    assert "position INTEGER NOT NULL" in sql
+    assert "CREATE UNIQUE INDEX ix_pipeline_templates_name" in sql
     assert "CREATE TABLE export_bundles" in sql
-    assert "ADD COLUMN source_type VARCHAR(30) DEFAULT '' NOT NULL" in sql
-    assert "ADD COLUMN source_url VARCHAR(500) DEFAULT '' NOT NULL" in sql
-    assert "ADD COLUMN health_check JSON DEFAULT '{}' NOT NULL" in sql
+    assert "source_type VARCHAR(30)" in sql
+    assert "source_url VARCHAR(500)" in sql
+    assert "health_check JSON" in sql
     assert "CREATE INDEX ix_export_bundles_name" in sql
-    assert "ALTER TABLE projects ADD COLUMN kind VARCHAR(20) DEFAULT 'code' NOT NULL" in sql
-    assert (
-        "ALTER TABLE projects ADD COLUMN pipeline_template VARCHAR(64) "
-        "DEFAULT 'code-default' NOT NULL"
-    ) in sql
     assert "CREATE INDEX ix_projects_kind ON projects (kind)" in sql
 
 

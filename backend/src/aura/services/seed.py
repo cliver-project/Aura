@@ -66,8 +66,8 @@ async def seed_owner_account(session: AsyncSession) -> None:
             session,
             username=username,
             password_hash=await ahash_password(password),
-            email=None,
-            display_name=username,
+            email=settings.email or None,
+            display_name=settings.full_name.strip() or username,
             role_ids=[admin_role_id],
             must_change_password=False,
         )

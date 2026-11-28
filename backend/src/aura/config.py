@@ -139,11 +139,15 @@ class Settings(PlaybookSettings):
 
     # One local identity. ``username``/``password`` (AURA_USERNAME /
     # AURA_PASSWORD in .env) are the single source for the PostgreSQL
-    # superuser, the Gitea account, and the Aura owner login. bootstrap.sh
-    # seeds .env and keeps the services in sync; these fields are
-    # environment-only and never exposed through the settings API.
+    # superuser, the Gitea account, and the Aura owner login.
+    # ``full_name``/``email`` (AURA_FULL_NAME / AURA_EMAIL) carry the git
+    # identity bootstrap.sh pins from ``git config`` unless set explicitly;
+    # onboarding and the Gitea account use them as defaults. These fields
+    # are environment-only and never exposed through the settings API.
     username: str = ""
     password: str = ""
+    full_name: str = ""
+    email: str = ""
 
     # Per-service fields derive from the identity when empty (see
     # _derive_shared_identity); explicit values win, so a remote database

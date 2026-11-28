@@ -185,3 +185,69 @@ def test_missing_token_is_generated(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert _token_from_env(repo) == NEW_TOKEN
     assert "generate-access-token" in docker_log.read_text(encoding="utf-8")
+
+
+def test_fresh_env_gets_one_shared_identity(tmp_path: Path) -> None:
+    """A fresh .env is generated with AURA_USERNAME/AURA_PASSWORD only.
+
+    The per-service credential keys must not appear: the identity is the
+    single source and the services derive from it.
+    """
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    for name in ("bootstrap.sh", "ports.sh", "compose.sh"):
+        shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
+    # No .env: bootstrap creates it from .env.example.
+    shutil.copy2(ROOT / ".env.example", repo / ".env.example")
+
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    _write_executable(shim / "docker", DOCKER_SHIM)
+    _write_executable(shim / "curl", CURL_SHIM)
+    docker_log = tmp_path / "docker.log"
+
+    result = _run_bootstrap(repo, shim, docker_log, valid_token=NEW_TOKEN)
+
+    assert result.returncode == 0, result.stderr
+    assert _env_value(repo, "AURA_USERNAME") == "lgao"  # HOME-derived OS user
+    assert len(_env_value(repo, "AURA_PASSWORD")) == 48  # openssl rand -hex 24
+    assert _env_value(repo, "AURA_POSTGRES_PASSWORD") == ""
+    assert _env_value(repo, "AURA_GITEA_PASSWORD") == ""
+    log = docker_log.read_text(encoding="utf-8").replace("\n", " ")
+    # The Gitea admin and the PostgreSQL sync run under the identity.
+    assert "--username lgao --password" in log
+    assert "psql -U lgao" in log
+
+
+def test_legacy_env_credentials_are_adopted_as_the_identity(tmp_path: Path) -> None:
+    """A pre-identity .env adopts its existing Gitea credentials, so a
+    running stack keeps working without any manual edit."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    for name in ("bootstrap.sh", "ports.sh", "compose.sh"):
+        shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
+    (repo / ".env").write_text(
+        "\n".join(
+            [
+                "AURA_PORT_OFFSET=100",
+                "AURA_GITEA_USER=lgao",
+                "AURA_GITEA_PASSWORD=legacy-secret",
+                "AURA_POSTGRES_PASSWORD=legacy-secret",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    _write_executable(shim / "docker", DOCKER_SHIM)
+    _write_executable(shim / "curl", CURL_SHIM)
+    docker_log = tmp_path / "docker.log"
+
+    result = _run_bootstrap(repo, shim, docker_log, valid_token=NEW_TOKEN)
+
+    assert result.returncode == 0, result.stderr
+    assert _env_value(repo, "AURA_USERNAME") == "lgao"
+    assert _env_value(repo, "AURA_PASSWORD") == "legacy-secret"
+    assert "adopting existing credentials" in result.stdout.lower()
