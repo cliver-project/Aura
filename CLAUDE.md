@@ -10,15 +10,14 @@ frontend, composed on the cliver-playbook `rag` profile (basic + user + rag).
   user-visible string goes through `t()` and both locale files.
 - The human owner is the only actor who may merge a pull request. Never add
   auto-merge.
-- There is one human owner, served by the composed identity stack. Do not
-  add sign-up flows or multi-tenancy. The admin role holds `*`. Two accounts
-  may exist for the same owner: the `admin` account seeded by the user
-  package's migration (one-time printed password; the onboarding wizard sets
-  the real one), and an optional local convenience account (`AURA_OWNER_*
-  in `.env`: username defaults to the OS user, password synced from the
-  environment at startup, admin role, no forced password change). The
-  owner-password values are env-only and must never surface through the
-  settings API.
+- One local identity in `.env`, everywhere the same: `AURA_USERNAME` /
+  `AURA_PASSWORD` (the `$USERNAME` env var and `id -un` are the fallbacks)
+  are the PostgreSQL superuser, the Gitea admin, and the Aura owner login;
+  `AURA_FULL_NAME` / `AURA_EMAIL` fall back to `git config user.name /
+  user.email` and are pinned into `.env` by bootstrap. Do not add sign-up
+  flows, more accounts, or multi-tenancy. The admin role holds `*`. The
+  identity values are env-only and must never surface through the settings
+  API.
 - Pin one cliver-playbook release everywhere: backend `==0.3.1`, frontend
   git refs `#0.3.1`, `project-manifest.yaml` revision `0.3.1`. Never depend
   on `main` or a branch. Never edit an installed package — go through its
@@ -59,13 +58,12 @@ frontend, composed on the cliver-playbook `rag` profile (basic + user + rag).
 - `backend/src/aura/db/` — `base.py` (declarative Base + deterministic naming
   convention), `session.py` (async engine, session factory, request
   dependency), `testing.py` (create/drop helpers for tests only).
-- `backend/src/aura/alembic/` — Alembic environment and Aura's migration
-  chain (`versions/0001_initial.py` .. `versions/0007_rename_aura_settings.py`).
+- `backend/src/aura/alembic/` — Alembic environment and Aura's single
+  baseline (`versions/0001_baseline.py`, generated with --autogenerate).
   `backend/alembic.ini` is for authoring; `backend/src/aura/migrate.py` is the
-  programmatic CLI. `upgrade head` runs Aura's chain FIRST (0007 renames
-  Aura's legacy `app_settings` out of the way before the basic package creates
-  its own), then the playbook chains (basic -> user -> rag, each with its own
-  version table). The chains share no foreign keys; keep Aura first.
+  programmatic CLI. `upgrade head` runs Aura's chain, then the playbook chains
+  (basic -> user -> rag, each with its own version table). Regenerating the
+  baseline requires resetting the database (squash, not append).
 - `backend/src/aura/services/onboarding.py`, `backend/src/aura/api/onboarding.py`
   — first-run setup: OS defaults, the owner login password (`/owner-account`),
   Gitea account, SSH key, Git config, and the dashboard gate.
